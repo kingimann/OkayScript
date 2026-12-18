@@ -1,0 +1,12 @@
+module m
+
+struct P {
+    int x
+    function F() -> int {
+        int x = 2
+        return x
+    }
+}
+
+function main() {
+}

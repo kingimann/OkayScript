@@ -1,0 +1,9 @@
+function helper(x) {
+    return x * 2
+}
+function main() {
+    print("before the error")
+    print(helper(21))
+    explode(1)
+    print("never")
+}

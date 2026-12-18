@@ -1,0 +1,6 @@
+module default_ref_param
+function Bump(ref int x = 1) {
+    x++
+}
+function main() {
+}

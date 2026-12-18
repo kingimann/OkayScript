@@ -1,0 +1,16 @@
+module constraint_no_operator
+// A type parameter has no operators unless an interface gives them (section 29).
+interface Shape {
+    function Area(this) -> double
+}
+struct Circle : Shape {
+    double r
+    public function Area(this) -> double { return r }
+}
+struct Rock {
+    int w
+}
+function F<T: Shape>(T a, T b) -> double {
+    return a + b
+}
+function main() {}

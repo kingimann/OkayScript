@@ -1,0 +1,10 @@
+module move_out_of_element
+
+// Nor out of a place a call lends (`ref` result): the List keeps it.
+
+function main() {
+    List<string> l = List<string>()
+    l.Push(string("a"))
+    string s = l.Get(0)
+    print(s.Length())
+}

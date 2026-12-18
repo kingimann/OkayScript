@@ -1,0 +1,65 @@
+module class_shared_weak
+import okay.mem
+
+import okay.thread
+
+// Weak references to a shareable class across threads (design note 38): a reader on another thread turns its weak
+// reference into a strong one (an atomic compare-and-swap on the count) while the object is alive, and gets None
+// after the last strong reference has gone. Copies made on several threads at once keep the count exact.
+shareable class Config {
+    public long level
+    public constructor(long l) {
+        level = l
+    }
+}
+
+shareable class Watcher {
+    weak Config target
+    public constructor(Config c) {
+        target = c
+    }
+    public function Look() -> long {
+        match (target) {
+            Has(c) => return c.level
+            None => return -1
+        }
+        return -2
+    }
+}
+
+function Copies(own Config c, long n) -> long {
+    long sum = 0
+    for i in 0..n {
+        Config k = c                 // one atomic add and one atomic subtract
+        sum += k.level
+    }
+    return sum
+}
+
+function LookMany(own Watcher w, long n) -> long {
+    long sum = 0
+    for i in 0..n {
+        sum += w.Look()
+    }
+    return sum
+}
+
+function Run() {
+    Config c = Config(3)
+    Watcher w = Watcher(c)
+    var h1 = spawn Copies(c, 100000)
+    var h2 = spawn Copies(c, 100000)
+    var h3 = spawn LookMany(w, 100000)
+    print(Copies(c, 100000) + h1.Join() + h2.Join())  // 3 * 300000 = 900000
+    print(h3.Join())                 // 300000
+    c = Config(4)                    // the first Config ends: the watcher's weak reference reads None
+    print(w.Look())                  // -1
+    var h4 = spawn LookMany(w, 10)
+    print(h4.Join())                 // -10
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

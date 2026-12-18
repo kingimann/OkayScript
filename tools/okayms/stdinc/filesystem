@@ -1,0 +1,697 @@
+// okay-ms own standard header: std::filesystem, written from ISO/IEC 14882 [filesystems] for the Windows path rules
+// (both '\' and '/' separate, a drive letter "C:" starts a root name). Own minimal version:
+// - path keeps its text as UTF-8. On Windows (_WIN32) its value_type is wchar_t and its string_type std::wstring, as
+//   [fs.class.path] 6 has it for an operating system whose native encoding is wide: native(), c_str() and wstring() give
+//   the UTF-16 form, made from the UTF-8 text when asked for (a cache that is remade when the text changed; Round 37:
+//   before, c_str() gave the narrow text there, and `_wfopen(p.c_str(), L"wb")` was given narrow text). A path is made
+//   from narrow or wide text (wide text is turned into UTF-8 by the UTF-16 rules of ISO/IEC 10646 and RFC 3629).
+//   string() and u8string() give the UTF-8 text; the conversion to std::string is kept for <fstream>. Elsewhere
+//   value_type is char and native(), c_str() and wstring() give the narrow text. The
+//   decomposition (filename, stem, extension, parent_path, root parts), operator/, append, concat, compare,
+//   lexically_normal and lexically_relative are written here from [fs.path.decompose], [fs.path.gen] and
+//   [fs.path.append].
+// - The operations that ask the operating system (exists, file_size, create_directories, remove, rename, the
+//   directory iterators, ...) are declared here and defined by okay-ms's runtime in tools/okayms/runtime/fs.cpp
+//   (Round 42; before, a program that called one linked only against a library that defined it). Each has the
+//   std::error_code overload; there are no exceptions, so the overload without it reports nothing.
+// - file_time_type is a std::chrono::time_point of a file clock that counts 100-nanosecond steps since 1601-01-01, as
+//   Windows keeps file times ([fs.filesystem.syn]: a time_point of a trivial clock; Round 30). No space_info values,
+//   no permissions beyond the enumeration.
+#pragma once
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <system_error>
+#include <vector>
+#include <iterator>
+#include <chrono>
+namespace std {
+namespace filesystem {
+
+class path__iterator;
+class path {
+    std::string text_;
+#ifdef _WIN32
+    mutable std::wstring wide_;
+    mutable std::string wide_from_;
+    mutable bool wide_made_ = false;
+    // The UTF-16 form of text_, remade only when text_ changed since the last time.
+    const std::wstring& wide_text() const {
+        if (!wide_made_ || wide_from_ != text_) {
+            wide_ = to_wide__(text_);
+            wide_from_ = text_;
+            wide_made_ = true;
+        }
+        return wide_;
+    }
+#endif
+
+    static bool sep(char c) { return c == '/' || c == '\\'; }
+    // The length of the root name ("C:" or "//server"), 0 when there is none.
+    size_t root_name_len() const {
+        if (text_.size() >= 2 && text_[1] == ':' &&
+            ((text_[0] >= 'a' && text_[0] <= 'z') || (text_[0] >= 'A' && text_[0] <= 'Z')))
+            return 2;
+        if (text_.size() > 2 && sep(text_[0]) && sep(text_[1]) && !sep(text_[2])) {
+            size_t i = 2;
+            while (i < text_.size() && !sep(text_[i])) ++i;
+            return i;
+        }
+        return 0;
+    }
+    // Where the file name starts: after the last separator, or after the root name.
+    size_t filename_pos() const {
+        size_t i = text_.size();
+        const size_t root = root_name_len();
+        while (i > root && !sep(text_[i - 1])) --i;
+        return i;
+    }
+
+public:
+    // UTF-8 to UTF-16 and back (RFC 3629 section 3; ISO/IEC 10646 UTF-16: code points above U+FFFF are a surrogate
+    // pair). A byte that does not start a valid sequence, or a lone surrogate, becomes U+FFFD.
+    static std::wstring to_wide__(const std::string& s) {
+        std::wstring out;
+        size_t i = 0;
+        while (i < s.size()) {
+            const unsigned b = (unsigned char)s[i];
+            unsigned cp = 0xFFFD;
+            size_t n = 1;
+            if (b < 0x80) {
+                cp = b;
+            } else if (b >= 0xC2 && b < 0xE0) {
+                n = 2;
+            } else if (b >= 0xE0 && b < 0xF0) {
+                n = 3;
+            } else if (b >= 0xF0 && b < 0xF5) {
+                n = 4;
+            }
+            if (n > 1) {
+                bool good = i + n <= s.size();
+                unsigned v = n == 2 ? (b & 0x1F) : n == 3 ? (b & 0x0F) : (b & 0x07);
+                for (size_t k = 1; good && k < n; ++k) {
+                    const unsigned c = (unsigned char)s[i + k];
+                    if ((c & 0xC0) != 0x80) good = false;
+                    v = (v << 6) | (c & 0x3F);
+                }
+                const unsigned least = n == 2 ? 0x80 : n == 3 ? 0x800 : 0x10000;
+                if (good && v >= least && v <= 0x10FFFF && !(v >= 0xD800 && v <= 0xDFFF)) {
+                    cp = v;
+                } else {
+                    n = 1;
+                    cp = 0xFFFD;
+                }
+            }
+            i += n;
+            if (cp >= 0x10000) {
+                cp -= 0x10000;
+                out.push_back((wchar_t)(0xD800 + (cp >> 10)));
+                out.push_back((wchar_t)(0xDC00 + (cp & 0x3FF)));
+            } else {
+                out.push_back((wchar_t)cp);
+            }
+        }
+        return out;
+    }
+    static std::string from_wide__(const wchar_t* w, size_t len) {
+        std::string out;
+        for (size_t i = 0; i < len; ++i) {
+            unsigned cp = (unsigned)w[i];
+            if (cp >= 0xD800 && cp < 0xDC00 && i + 1 < len && (unsigned)w[i + 1] >= 0xDC00 && (unsigned)w[i + 1] < 0xE000) {
+                cp = 0x10000 + ((cp - 0xD800) << 10) + ((unsigned)w[i + 1] - 0xDC00);
+                ++i;
+            } else if (cp >= 0xD800 && cp < 0xE000) {
+                cp = 0xFFFD;
+            }
+            if (cp < 0x80) {
+                out.push_back((char)cp);
+            } else if (cp < 0x800) {
+                out.push_back((char)(0xC0 | (cp >> 6)));
+                out.push_back((char)(0x80 | (cp & 0x3F)));
+            } else if (cp < 0x10000) {
+                out.push_back((char)(0xE0 | (cp >> 12)));
+                out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back((char)(0x80 | (cp & 0x3F)));
+            } else {
+                out.push_back((char)(0xF0 | (cp >> 18)));
+                out.push_back((char)(0x80 | ((cp >> 12) & 0x3F)));
+                out.push_back((char)(0x80 | ((cp >> 6) & 0x3F)));
+                out.push_back((char)(0x80 | (cp & 0x3F)));
+            }
+        }
+        return out;
+    }
+#ifdef _WIN32
+    typedef wchar_t value_type;
+    typedef std::wstring string_type;
+#else
+    typedef char value_type;
+    typedef string string_type;
+#endif
+    static const char preferred_separator = '\\';
+
+    path() {}
+    path(const string& s) : text_(s) {}
+    path(const char* s) : text_(s) {}
+    path(const wchar_t* s) {
+        size_t n = 0;
+        while (s[n] != 0) ++n;
+        text_ = from_wide__(s, n);
+    }
+    path(const wstring& s) : text_(from_wide__(s.data(), s.size())) {}
+    path(const path& o) : text_(o.text_) {}
+    path& operator=(const path& o) {
+        text_ = o.text_;
+        return *this;
+    }
+    path& operator=(const string& s) {
+        text_ = s;
+        return *this;
+    }
+    path& operator=(const char* s) {
+        text_ = s;
+        return *this;
+    }
+
+#ifdef _WIN32
+    const std::wstring& native() const { return wide_text(); }
+    const wchar_t* c_str() const { return wide_text().c_str(); }
+#else
+    const string& native() const { return text_; }
+    const char* c_str() const { return text_.c_str(); }
+#endif
+    std::wstring wstring() const { return to_wide__(text_); }
+    string string() const { return text_; }
+    std::string u8string() const { return text_; }
+    // The generic format uses '/' ([fs.path.generic]).
+    std::string generic_string() const {
+        std::string out = text_;
+        for (size_t i = 0; i < out.size(); ++i)
+            if (out[i] == '\\') out[i] = '/';
+        return out;
+    }
+    std::string generic_u8string() const { return generic_string(); }
+    bool empty() const { return text_.empty(); }
+    void clear() { text_.clear(); }
+
+    // [fs.path.append]: an absolute right side (or one with another root name) replaces the left one; otherwise a
+    // separator is added between them when the left one has a file name.
+    path& operator/=(const path& p) {
+        if (p.is_absolute() || (p.root_name_len() > 0 && p.root_name().text_ != root_name().text_)) {
+            text_ = p.text_;
+            return *this;
+        }
+        if (p.has_root_directory()) {
+            text_ = root_name().text_ + p.text_.substr(p.root_name_len());
+            return *this;
+        }
+        if (!text_.empty() && !sep(text_[text_.size() - 1]) && !(text_.size() == root_name_len() && root_name_len() == 2))
+            text_ += '\\';
+        text_ += p.text_.substr(p.root_name_len());
+        return *this;
+    }
+    path& append(const path& p) { return *this /= p; }
+    path& operator+=(const path& p) {
+        text_ += p.text_;
+        return *this;
+    }
+    path& operator+=(const char* s) {
+        text_ += s;
+        return *this;
+    }
+    path& operator+=(const std::string& s) {
+        text_ += s;
+        return *this;
+    }
+    path& operator+=(char c) {
+        text_ += c;
+        return *this;
+    }
+    path& concat(const path& p) { return *this += p; }
+
+    path root_name() const { return path(text_.substr(0, root_name_len())); }
+    bool has_root_directory() const {
+        const size_t r = root_name_len();
+        return r < text_.size() && sep(text_[r]);
+    }
+    path root_directory() const { return has_root_directory() ? path("\\") : path(); }
+    path root_path() const { return path(text_.substr(0, root_name_len() + (has_root_directory() ? 1 : 0))); }
+    bool has_root_name() const { return root_name_len() > 0; }
+    bool has_root_path() const { return has_root_name() || has_root_directory(); }
+    // On Windows a path is absolute when it has both a root name and a root directory ([fs.path.query]).
+    bool is_absolute() const { return root_name_len() > 0 && has_root_directory(); }
+    bool is_relative() const { return !is_absolute(); }
+    path relative_path() const {
+        size_t i = root_name_len();
+        while (i < text_.size() && sep(text_[i])) ++i;
+        return path(text_.substr(i));
+    }
+    path filename() const { return path(text_.substr(filename_pos())); }
+    bool has_filename() const { return filename_pos() < text_.size(); }
+    // The parent is everything before the file name, without the separators in between (but keeping the root).
+    path parent_path() const {
+        if (!has_relative_path()) return *this;
+        size_t end = filename_pos();
+        const size_t keep = root_name_len() + (has_root_directory() ? 1 : 0);
+        while (end > keep && sep(text_[end - 1])) --end;
+        return path(text_.substr(0, end));
+    }
+    bool has_relative_path() const { return !relative_path().empty(); }
+    bool has_parent_path() const { return !parent_path().empty(); }
+    // "." and ".." have no extension; a leading dot starts no extension (".profile") ([fs.path.decompose]).
+    path stem() const {
+        const std::string name = text_.substr(filename_pos());
+        if (name == "." || name == "..") return path(name);
+        const size_t dot = name.rfind('.');
+        if (dot == std::string::npos || dot == 0) return path(name);
+        return path(name.substr(0, dot));
+    }
+    path extension() const {
+        const std::string name = text_.substr(filename_pos());
+        if (name == "." || name == "..") return path();
+        const size_t dot = name.rfind('.');
+        if (dot == std::string::npos || dot == 0) return path();
+        return path(name.substr(dot));
+    }
+    bool has_stem() const { return !stem().empty(); }
+    bool has_extension() const { return !extension().empty(); }
+    path& replace_extension(const path& ext) {
+        const std::string old = extension().text_;
+        text_ = text_.substr(0, text_.size() - old.size());
+        if (!ext.empty() && ext.text_[0] != '.') text_ += '.';
+        text_ += ext.text_;
+        return *this;
+    }
+    path& replace_extension() { return replace_extension(path()); }
+    path& replace_filename(const path& name) {
+        text_ = text_.substr(0, filename_pos());
+        return *this /= name;
+    }
+    path& remove_filename() {
+        text_ = text_.substr(0, filename_pos());
+        return *this;
+    }
+    path& make_preferred() {
+        for (size_t i = 0; i < text_.size(); ++i)
+            if (text_[i] == '/') text_[i] = '\\';
+        return *this;
+    }
+
+    // Iteration over the elements ([fs.path.itr]): a bidirectional iterator whose value is a path. Own version: each
+    // step reads the elements again (parts()), so walking a path of n elements costs n * n.
+    typedef path__iterator iterator;
+    typedef path__iterator const_iterator;
+    path__iterator begin() const;
+    path__iterator end() const;
+
+    // The elements: root name, root directory, then each file name; separators are not elements ([fs.path.itr]).
+    std::vector<path> parts() const {
+        std::vector<path> out;
+        size_t i = root_name_len();
+        if (i > 0) out.push_back(path(text_.substr(0, i)));
+        if (has_root_directory()) out.push_back(path("\\"));
+        while (i < text_.size()) {
+            while (i < text_.size() && sep(text_[i])) ++i;
+            const size_t from = i;
+            while (i < text_.size() && !sep(text_[i])) ++i;
+            if (i > from) out.push_back(path(text_.substr(from, i - from)));
+            else if (from == text_.size() && from > 0 && sep(text_[from - 1]) && !out.empty() &&
+                     text_.size() > root_name_len() + 1)
+                out.push_back(path());  // a trailing separator gives an empty last element
+        }
+        return out;
+    }
+
+    // [fs.path.gen]: drop "." elements, fold "name/..", keep leading ".." of a relative path.
+    path lexically_normal() const {
+        if (text_.empty()) return path();
+        const std::vector<path> in = parts();
+        std::vector<std::string> names;
+        std::string root;
+        size_t k = 0;
+        if (root_name_len() > 0) root += in[k++].text_;
+        if (has_root_directory()) {
+            root += '\\';
+            ++k;
+        }
+        bool trailing = false;
+        for (; k < in.size(); ++k) {
+            const std::string& e = in[k].text_;
+            trailing = e.empty();
+            if (e.empty() || e == ".") {
+                trailing = true;
+                continue;
+            }
+            if (e == ".." && !names.empty() && names.back() != "..") {
+                names.pop_back();
+                trailing = true;
+                continue;
+            }
+            if (e == ".." && names.empty() && has_root_directory()) continue;
+            names.push_back(e);
+            trailing = false;
+        }
+        std::string out = root;
+        for (size_t i = 0; i < names.size(); ++i) {
+            if (i > 0) out += '\\';
+            out += names[i];
+        }
+        if (trailing && !names.empty() && names.back() != "..") out += '\\';
+        if (out.empty()) out = ".";
+        return path(out);
+    }
+    // The path that leads from base to this one ([fs.path.gen]); empty when their roots differ.
+    path lexically_relative(const path& base) const {
+        if (root_name().text_ != base.root_name().text_ || is_absolute() != base.is_absolute() ||
+            (!has_root_directory() && base.has_root_directory()))
+            return path();
+        const std::vector<path> a = lexically_normal().parts();
+        const std::vector<path> b = base.lexically_normal().parts();
+        size_t i = 0;
+        while (i < a.size() && i < b.size() && a[i].text_ == b[i].text_) ++i;
+        if (i == a.size() && i == b.size()) return path(".");
+        int up = 0;
+        for (size_t j = i; j < b.size(); ++j) {
+            if (b[j].text_ == "..") --up;
+            else if (!b[j].text_.empty() && b[j].text_ != ".") ++up;
+        }
+        if (up < 0) return path();
+        path out;
+        for (int u = 0; u < up; ++u) out /= path("..");
+        for (size_t j = i; j < a.size(); ++j) out /= a[j];
+        if (out.empty()) return path(".");
+        return out;
+    }
+    path lexically_proximate(const path& base) const {
+        const path r = lexically_relative(base);
+        return r.empty() ? *this : r;
+    }
+
+    int compare(const path& o) const { return text_.compare(o.text_.c_str()); }
+    bool operator==(const path& o) const { return text_ == o.text_; }
+    bool operator!=(const path& o) const { return !(text_ == o.text_); }
+    bool operator<(const path& o) const { return text_ < o.text_; }
+    operator std::string() const { return text_; }
+};
+
+class path__iterator {
+    const path* owner_;
+    size_t index_;
+    path elem_;
+    void load() {
+        std::vector<path> all;
+        if (owner_) all = owner_->parts();
+        if (index_ < all.size()) elem_ = all[index_];
+        else elem_ = path();
+    }
+
+public:
+    typedef path value_type;
+    typedef const path& reference;
+    typedef const path* pointer;
+    typedef long long difference_type;
+    typedef bidirectional_iterator_tag iterator_category;
+    path__iterator() : owner_(0), index_(0) {}
+    path__iterator(const path* owner, size_t index) : owner_(owner), index_(index) { load(); }
+    path__iterator(const path__iterator& o) : owner_(o.owner_), index_(o.index_), elem_(o.elem_) {}
+    path__iterator& operator=(const path__iterator& o) {
+        owner_ = o.owner_;
+        index_ = o.index_;
+        elem_ = o.elem_;
+        return *this;
+    }
+    const path& operator*() const { return elem_; }
+    const path* operator->() const { return &elem_; }
+    path__iterator& operator++() {
+        ++index_;
+        load();
+        return *this;
+    }
+    path__iterator operator++(int) {
+        path__iterator was(*this);
+        ++*this;
+        return was;
+    }
+    path__iterator& operator--() {
+        --index_;
+        load();
+        return *this;
+    }
+    path__iterator operator--(int) {
+        path__iterator was(*this);
+        --*this;
+        return was;
+    }
+    bool operator==(const path__iterator& o) const { return owner_ == o.owner_ && index_ == o.index_; }
+    bool operator!=(const path__iterator& o) const { return !(*this == o); }
+};
+inline path__iterator path::begin() const { return path__iterator(this, 0); }
+inline path__iterator path::end() const { return path__iterator(this, parts().size()); }
+
+inline path operator/(const path& a, const path& b) {
+    path out = a;
+    out /= b;
+    return out;
+}
+inline path u8path(const std::string& s) { return path(s); }
+inline path u8path(const char* s) { return path(s); }
+// [fs.class.filesystem.error] (Round 31; FileCopy.hpp's CopyFileOver throws one): a system_error with the paths the
+// failed operation named.
+class filesystem_error : public system_error {
+    path path1_;
+    path path2_;
+
+public:
+    filesystem_error(const string& what_arg, error_code ec) : system_error(ec, what_arg) {}
+    filesystem_error(const string& what_arg, const path& p1, error_code ec) : system_error(ec, what_arg), path1_(p1) {}
+    filesystem_error(const string& what_arg, const path& p1, const path& p2, error_code ec)
+        : system_error(ec, what_arg), path1_(p1), path2_(p2) {}
+    const path& path1() const { return path1_; }
+    const path& path2() const { return path2_; }
+};
+
+enum class file_type { none, not_found, regular, directory, symlink, block, character, fifo, socket, unknown };
+// The permission bits with the values [fs.enum.perms] Table 122 gives them (POSIX's octal values); a bitmask type
+// ([bitmask.types]), so &, |, ^ and ~ work on it (Round 38: SceneSerializer.cpp tests the write bits).
+enum class perms : unsigned { none = 0, owner_read = 0400, owner_write = 0200, owner_exec = 0100, owner_all = 0700,
+                              group_read = 040, group_write = 020, group_exec = 010, group_all = 070,
+                              others_read = 04, others_write = 02, others_exec = 01, others_all = 07, all = 0777,
+                              set_uid = 04000, set_gid = 02000, sticky_bit = 01000, mask = 07777, unknown = 0xFFFF };
+inline perms operator&(perms a, perms b) { return static_cast<perms>(static_cast<unsigned>(a) & static_cast<unsigned>(b)); }
+inline perms operator|(perms a, perms b) { return static_cast<perms>(static_cast<unsigned>(a) | static_cast<unsigned>(b)); }
+inline perms operator^(perms a, perms b) { return static_cast<perms>(static_cast<unsigned>(a) ^ static_cast<unsigned>(b)); }
+inline perms operator~(perms a) { return static_cast<perms>(~static_cast<unsigned>(a) & 07777u); }
+inline perms& operator&=(perms& a, perms b) { return a = a & b; }
+inline perms& operator|=(perms& a, perms b) { return a = a | b; }
+enum class perm_options { replace = 1, add = 2, remove = 4, nofollow = 8 };
+enum class copy_options { none = 0, skip_existing = 1, overwrite_existing = 2, update_existing = 4, recursive = 8 };
+enum class directory_options { none = 0, follow_directory_symlink = 1, skip_permission_denied = 2 };
+
+class file_status {
+    file_type type_;
+    perms perms_;
+
+public:
+    file_status() : type_(file_type::none), perms_(perms::unknown) {}
+    explicit file_status(file_type t, perms p = perms::unknown) : type_(t), perms_(p) {}
+    file_type type() const { return type_; }
+    perms permissions() const { return perms_; }  // [fs.file.status.obs]
+    void type(file_type t) { type_ = t; }
+    void permissions(perms p) { perms_ = p; }
+};
+
+// The questions asked of a file_status already got ([fs.op.exists] 1, [fs.op.is.dir] 1, [fs.op.is.regular.file] 1 and
+// the others of [fs.op.funcs]; Round 43). Before there were none, and okay-ms passed the file_status to the path forms
+// (Render/ModelImportProblem.cpp's `fs::exists(st)`); from Round 43 that is refused.
+inline bool status_known(file_status s) noexcept { return s.type() != file_type::none; }
+inline bool exists(file_status s) noexcept { return status_known(s) && s.type() != file_type::not_found; }
+inline bool is_directory(file_status s) noexcept { return s.type() == file_type::directory; }
+inline bool is_regular_file(file_status s) noexcept { return s.type() == file_type::regular; }
+inline bool is_symlink(file_status s) noexcept { return s.type() == file_type::symlink; }
+inline bool is_block_file(file_status s) noexcept { return s.type() == file_type::block; }
+inline bool is_character_file(file_status s) noexcept { return s.type() == file_type::character; }
+inline bool is_fifo(file_status s) noexcept { return s.type() == file_type::fifo; }
+inline bool is_socket(file_status s) noexcept { return s.type() == file_type::socket; }
+inline bool is_other(file_status s) noexcept {
+    return exists(s) && !is_regular_file(s) && !is_directory(s) && !is_symlink(s);
+}
+
+struct space_info {
+    std::uintmax_t capacity;
+    std::uintmax_t free;
+    std::uintmax_t available;
+};
+
+// The clock of file times (Round 30): 100-nanosecond steps since 1601-01-01, the unit and epoch of a Windows file time
+// (GetSystemTimeAsFileTime gives now()). [fs.filesystem.syn] asks for a trivial clock; C++20 names it file_clock.
+struct __okay_file_clock {
+    typedef long long rep;
+    typedef ratio<1, 10000000> period;
+    typedef chrono::duration<long long, ratio<1, 10000000> > duration;
+    static const bool is_steady = false;
+    template <class Unused = void>  // made only where it is called (see steady_clock::now in <chrono>)
+    static chrono::time_point<__okay_file_clock, chrono::duration<long long, ratio<1, 10000000> > > now() {
+        unsigned long long ft = 0;
+        GetSystemTimeAsFileTime(&ft);
+        return chrono::time_point<__okay_file_clock, chrono::duration<long long, ratio<1, 10000000> > >(
+            chrono::duration<long long, ratio<1, 10000000> >((long long)ft));
+    }
+    typedef chrono::time_point<__okay_file_clock, chrono::duration<long long, ratio<1, 10000000> > > time_point;
+};
+typedef chrono::time_point<__okay_file_clock, chrono::duration<long long, ratio<1, 10000000> > > file_time_type;
+
+// The operations ([fs.op.funcs]): declared here, defined in runtime/fs.cpp (see the top of this header).
+bool exists(const path& p);
+bool exists(const path& p, error_code& ec);
+bool is_directory(const path& p);
+bool is_directory(const path& p, error_code& ec);
+bool is_regular_file(const path& p);
+bool is_regular_file(const path& p, error_code& ec);
+bool is_symlink(const path& p);
+bool is_symlink(const path& p, error_code& ec);
+bool is_empty(const path& p);
+bool is_empty(const path& p, error_code& ec);
+file_status status(const path& p);
+file_status status(const path& p, error_code& ec);
+// [fs.op.symlink.status] (Round 47): as status(), but a symbolic link is reported as itself, not followed.
+file_status symlink_status(const path& p);
+file_status symlink_status(const path& p, error_code& ec);
+std::uintmax_t file_size(const path& p);
+std::uintmax_t file_size(const path& p, error_code& ec);
+bool create_directory(const path& p);
+bool create_directory(const path& p, error_code& ec);
+bool create_directories(const path& p);
+bool create_directories(const path& p, error_code& ec);
+void create_hard_link(const path& to, const path& link, error_code& ec);
+// Symbolic links (Round 45, runtime/fs_links.cpp; [fs.op.create.symlink], [fs.op.create.dir.symlk]).
+void create_symlink(const path& target, const path& link);
+void create_symlink(const path& target, const path& link, error_code& ec);
+void create_directory_symlink(const path& target, const path& link);
+void create_directory_symlink(const path& target, const path& link, error_code& ec);
+bool remove(const path& p);
+bool remove(const path& p, error_code& ec);
+std::uintmax_t remove_all(const path& p);
+std::uintmax_t remove_all(const path& p, error_code& ec);
+void rename(const path& from, const path& to);
+void rename(const path& from, const path& to, error_code& ec);
+bool copy_file(const path& from, const path& to);
+bool copy_file(const path& from, const path& to, error_code& ec);
+bool copy_file(const path& from, const path& to, copy_options options, error_code& ec);
+void copy(const path& from, const path& to, copy_options options, error_code& ec);
+path absolute(const path& p);
+path absolute(const path& p, error_code& ec);
+path weakly_canonical(const path& p);
+path weakly_canonical(const path& p, error_code& ec);
+path canonical(const path& p, error_code& ec);
+path canonical(const path& p);  // Round 45
+path relative(const path& p, const path& base);
+path relative(const path& p, const path& base, error_code& ec);
+path current_path();
+path current_path(error_code& ec);
+void current_path(const path& p, error_code& ec);
+void current_path(const path& p);  // Round 42 (before, okay-ms took current_path(error_code&) for it)
+path temp_directory_path();
+path temp_directory_path(error_code& ec);
+file_time_type last_write_time(const path& p);
+file_time_type last_write_time(const path& p, error_code& ec);
+void last_write_time(const path& p, file_time_type t);  // set it ([fs.op.last.write.time] 4; Round 42)
+void last_write_time(const path& p, file_time_type t, error_code& ec);
+void permissions(const path& p, perms prms, perm_options opts, error_code& ec);
+// The other forms of permissions and equivalent ([fs.op.permissions], [fs.op.equivalent]; Round 44, tests/
+// test_playfab_own.cpp and test_sandbox.cpp): as the other overloads without an error_code, they report nothing.
+inline void permissions(const path& p, perms prms, perm_options opts = perm_options::replace) {
+    error_code ec;
+    permissions(p, prms, opts, ec);
+}
+inline void permissions(const path& p, perms prms, error_code& ec) { permissions(p, prms, perm_options::replace, ec); }
+space_info space(const path& p, error_code& ec);
+bool equivalent(const path& a, const path& b, error_code& ec);
+inline bool equivalent(const path& a, const path& b) {
+    error_code ec;
+    return equivalent(a, b, ec);
+}
+
+class directory_entry {
+    filesystem::path path_;
+
+public:
+    directory_entry() {}
+    explicit directory_entry(const filesystem::path& p) : path_(p) {}
+    // (p, ec) ([fs.dir.entry.cons] 3; Round 33, AssetDatabase.cpp): the facts are asked for later, so nothing fails here.
+    directory_entry(const filesystem::path& p, error_code& ec) : path_(p) { ec.clear(); }
+    const filesystem::path& path() const { return path_; }
+    operator const filesystem::path&() const { return path_; }
+    // These ask the operating system: declared only, like the free functions (an inline body here would make every
+    // file that includes the header need them at link time).
+    bool exists() const;
+    bool is_directory() const;
+    bool is_regular_file() const;
+    bool is_directory(error_code& ec) const;
+    bool is_regular_file(error_code& ec) const;
+    bool is_symlink() const;
+    bool is_symlink(error_code& ec) const;
+    std::uintmax_t file_size() const;
+    std::uintmax_t file_size(error_code& ec) const;
+    file_time_type last_write_time() const;
+    file_time_type last_write_time(error_code& ec) const;  // (Round 33, AssetDatabase.cpp)
+};
+
+// A directory listing. Declared here; the constructors that read a directory are defined in runtime/fs.cpp.
+class directory_iterator {
+    void* state_;
+
+public:
+    directory_iterator() : state_(nullptr) {}
+    // Copies share one position and one open search ([fs.class.directory.iterator] 2, [fs.class.rec.dir.itr] 1: an
+    // input iterator); the search ends when the last copy goes (Round 46: before, an iterator left before its end, as
+    // in a loop that returns early, kept its directory's search handle open for the rest of the program, and Windows
+    // refuses to remove a directory that is still being searched).
+    directory_iterator(const directory_iterator& o);
+    directory_iterator(directory_iterator&& o);
+    directory_iterator& operator=(const directory_iterator& o);
+    directory_iterator& operator=(directory_iterator&& o);
+    ~directory_iterator();
+    explicit directory_iterator(const path& p);
+    directory_iterator(const path& p, error_code& ec);
+    directory_iterator(const path& p, directory_options options, error_code& ec);
+    const directory_entry& operator*() const;
+    const directory_entry* operator->() const;
+    directory_iterator& operator++();
+    directory_iterator& increment(error_code& ec);
+    bool operator==(const directory_iterator& o) const { return state_ == o.state_; }
+    bool operator!=(const directory_iterator& o) const { return state_ != o.state_; }
+};
+inline directory_iterator begin(directory_iterator it) { return it; }
+inline directory_iterator end(const directory_iterator&) { return directory_iterator(); }
+
+class recursive_directory_iterator {
+    void* state_;
+
+public:
+    recursive_directory_iterator() : state_(nullptr) {}
+    // Copies share one position and one open search ([fs.class.directory.iterator] 2, [fs.class.rec.dir.itr] 1: an
+    // input iterator); the search ends when the last copy goes (Round 46: before, an iterator left before its end, as
+    // in a loop that returns early, kept its directory's search handle open for the rest of the program, and Windows
+    // refuses to remove a directory that is still being searched).
+    recursive_directory_iterator(const recursive_directory_iterator& o);
+    recursive_directory_iterator(recursive_directory_iterator&& o);
+    recursive_directory_iterator& operator=(const recursive_directory_iterator& o);
+    recursive_directory_iterator& operator=(recursive_directory_iterator&& o);
+    ~recursive_directory_iterator();
+    explicit recursive_directory_iterator(const path& p);
+    recursive_directory_iterator(const path& p, error_code& ec);
+    recursive_directory_iterator(const path& p, directory_options options, error_code& ec);
+    const directory_entry& operator*() const;
+    const directory_entry* operator->() const;
+    recursive_directory_iterator& operator++();
+    recursive_directory_iterator& increment(error_code& ec);
+    int depth() const;
+    void disable_recursion_pending();
+    bool operator==(const recursive_directory_iterator& o) const { return state_ == o.state_; }
+    bool operator!=(const recursive_directory_iterator& o) const { return state_ != o.state_; }
+};
+inline recursive_directory_iterator begin(recursive_directory_iterator it) { return it; }
+inline recursive_directory_iterator end(const recursive_directory_iterator&) { return recursive_directory_iterator(); }
+
+}  // namespace filesystem
+}  // namespace std

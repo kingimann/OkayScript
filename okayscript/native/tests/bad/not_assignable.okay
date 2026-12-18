@@ -1,0 +1,7 @@
+module notassign
+
+function f() -> int { return 1 }
+
+function main() {
+    f() = 3
+}

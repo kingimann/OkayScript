@@ -1,0 +1,25 @@
+module str_search
+
+function main() {
+    string_view s = "hello world"
+    print(s.Find("o w"))
+    print(s.Find("zzz"))
+    print(s.Find(""))
+    print(s.Find("o"))
+    print(s.Find("d"))
+    print(s.Find("world!"))
+    print(s.StartsWith("he"))
+    print(s.StartsWith("hello world"))
+    print(s.StartsWith("hello world!"))
+    print(s.StartsWith(""))
+    print(s.StartsWith("el"))
+    print(s.EndsWith("rld"))
+    print(s.EndsWith("hello"))
+    print(s.EndsWith(""))
+    print("".Find("a"))
+    print("aaab".Find("ab"))
+    print("é!".Find("!"))
+    string_view t = s[6..]
+    print(t.StartsWith("wor"))
+    print(t.EndsWith("world"))
+}

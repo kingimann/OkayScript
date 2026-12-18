@@ -1,0 +1,19 @@
+module ptrstruct
+
+struct Counter { public int n; public long total }
+
+unsafe function bump(ptr<Counter> c, long by) {
+    (*c).n = (*c).n + 1
+    (*c).total += by
+}
+
+function main() {
+    var c = Counter { n = 0, total = 0 }
+    unsafe {
+        bump(&c, 10)
+        bump(&c, 20)
+        bump(&c, 30)
+    }
+    print(c.n)
+    print(c.total)
+}

@@ -1,0 +1,6 @@
+module b2
+
+function main() {
+    int n = 3
+    double x = n
+}

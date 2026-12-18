@@ -1,0 +1,10 @@
+module class_weak_ref_arg
+class Node {
+    public weak Node parent
+}
+function Set(ref Node? n) {
+}
+function main() {
+    Node a = Node()
+    Set(ref a.parent)
+}

@@ -1,0 +1,11 @@
+module class_shareable_assign
+shareable class Config {
+    public long level
+    public constructor(long l) {
+        level = l
+    }
+}
+function main() {
+    Config c = Config(1)
+    c.level = 2
+}

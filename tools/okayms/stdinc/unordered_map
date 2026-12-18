@@ -1,0 +1,220 @@
+// okay-ms own standard header: std::unordered_map, written from ISO/IEC 14882 [unord.map]. Own minimal version in two
+// forms:
+// - with the default hasher it is the sorted-vector map of <map> (needs operator< on the key, not std::hash), so
+//   iteration is in ascending key order, which the standard allows ("unspecified order"), and an insert or erase in the
+//   middle is linear time;
+// - with a hasher given (unordered_map<Endpoint, Peer, EndpointHash>, for keys that have == but no <) it is an
+//   open-addressing hash table over a dense array of the entries: the hasher picks the first slot, equal keys are found
+//   with ==, and an erase moves the last entry into the hole and builds the slots again (so it is linear time, and
+//   erase(it) returns the place of the next entry to visit).
+// Each entry has its own allocation (Round 42; see <map>), so a reference to an entry stays valid until the entry is
+// erased ([unord.req.general] 9); Round 43: iterators point to the entries' nodes, which are linked in a ring (in the
+// order they were inserted, for the hashed form), so an iterator also stays valid until its own entry is erased (the
+// standard lets a rehash invalidate iterators; here none does). Keys are compared with the key-equality argument (the fourth
+// template argument) when one is given, else with == (Round 33; before, the argument was not used). The differences from the standard listed in <map> hold here too.
+#pragma once
+#include <map>
+#include <vector>
+#include <type_traits>
+namespace std {
+// The "no hasher given" marker: the default third argument, which selects the ordered form below.
+struct __okay_ordered_keys {};
+
+template <typename K, typename V, typename H = __okay_ordered_keys, typename E = void>
+class unordered_map {
+    __okay_node_list<pair<K, V> > items_;
+    vector<long long> slots_;  // index into items_, or -1 for an empty slot; the size is a power of two
+
+    // Keys are equal by the fourth argument when one is given (JsInternal.hpp's KeyEq, SameValueZero; Round 33),
+    // else by ==.
+    static bool key_eq(const K& a, const K& b) {
+        if constexpr (is_same<E, void>::value) return a == b;
+        else return E()(a, b);
+    }
+    long long slot_of(const K& key) const {
+        if (slots_.empty()) return -1;
+        const size_t mask = slots_.size() - 1;
+        size_t at = H()(key) & mask;
+        for (size_t probe = 0; probe < slots_.size(); ++probe) {
+            const long long idx = slots_[at];
+            if (idx < 0) return -1;
+            if (key_eq(items_.at((size_t)idx).first, key)) return idx;
+            at = (at + 1) & mask;
+        }
+        return -1;
+    }
+    void place(size_t idx) {
+        const size_t mask = slots_.size() - 1;
+        size_t at = H()(items_.at(idx).first) & mask;
+        while (slots_[at] >= 0) at = (at + 1) & mask;
+        slots_[at] = (long long)idx;
+    }
+    void rebuild(size_t want) {
+        size_t n = 8;
+        while (n < want * 2) n *= 2;
+        slots_.assign(n, (long long)-1);
+        for (size_t i = 0; i < items_.size(); ++i) place(i);
+    }
+    size_t add(const K& key, const V& value) {
+        items_.append(pair<K, V>(key, value));
+        if (items_.size() * 2 > slots_.size()) rebuild(items_.size());
+        else place(items_.size() - 1);
+        return items_.size() - 1;
+    }
+
+public:
+    typedef K key_type;
+    typedef V mapped_type;
+    typedef pair<K, V> value_type;
+    typedef size_t size_type;
+    typedef __okay_node_iter<pair<K, V>, pair<K, V> > iterator;
+    typedef __okay_node_iter<pair<K, V>, const pair<K, V> > const_iterator;
+    unordered_map() {}
+    unordered_map(initializer_list<pair<K, V> > list) {
+        for (const pair<K, V>* p = list.begin(); p != list.end(); ++p) insert(*p);
+    }
+    // The elements of [first, last), a key seen again kept as first given ([unord.map.cnstr] 3; Round 42,
+    // tests/test_js_core.cpp's `unordered_map<string, string> srcs(files.begin(), files.end())`).
+    template <typename It>
+    unordered_map(It first, It last) {
+        for (; first != last; ++first) insert(*first);
+    }
+    size_t size() const { return items_.size(); }
+    bool empty() const { return items_.size() == 0; }
+    iterator begin() { return iterator(items_.first()); }
+    const_iterator begin() const { return const_iterator(items_.first()); }
+    iterator end() { return iterator(items_.end()); }
+    const_iterator end() const { return const_iterator(items_.end()); }
+    const_iterator cbegin() const { return begin(); }
+    const_iterator cend() const { return end(); }
+    void clear() {
+        items_.free_all();
+        slots_.clear();
+    }
+    void swap(unordered_map& other) {
+        items_.swap(other.items_);
+        slots_.swap(other.slots_);
+    }
+    void reserve(size_t n) {
+        if (n * 2 > slots_.size()) rebuild(n);
+    }
+    size_t count(const K& key) const { return slot_of(key) >= 0 ? 1 : 0; }
+    bool contains(const K& key) const { return slot_of(key) >= 0; }
+    iterator find(const K& key) {
+        const long long idx = slot_of(key);
+        return idx >= 0 ? iter__((size_t)idx) : end();
+    }
+    const_iterator find(const K& key) const {
+        const long long idx = slot_of(key);
+        return idx >= 0 ? iter__((size_t)idx) : end();
+    }
+    V& operator[](const K& key) {
+        const long long idx = slot_of(key);
+        if (idx >= 0) return items_.at((size_t)idx).second;
+        return items_.at(add(key, V())).second;
+    }
+    // A missing key: out_of_range where exceptions are used, else a value-initialized V, as map::at (Round 32: it read
+    // items_[-1]).
+    V& at(const K& key) {
+        const long long idx = slot_of(key);
+        return idx >= 0 ? items_.at((size_t)idx).second : map<K, V>::__okay_missing();
+    }
+    const V& at(const K& key) const {
+        const long long idx = slot_of(key);
+        return idx >= 0 ? items_.at((size_t)idx).second : map<K, V>::__okay_missing();
+    }
+    pair<iterator, bool> insert(const pair<K, V>& entry) {
+        const long long idx = slot_of(entry.first);
+        if (idx >= 0) return pair<iterator, bool>(iter__((size_t)idx), false);
+        const size_t made = add(entry.first, entry.second);
+        return pair<iterator, bool>(iter__(made), true);
+    }
+    pair<iterator, bool> emplace(const K& key, const V& value) { return insert(pair<K, V>(key, value)); }
+    pair<iterator, bool> insert_or_assign(const K& key, const V& value) {
+        const long long idx = slot_of(key);
+        if (idx >= 0) {
+            items_.at((size_t)idx).second = value;
+            return pair<iterator, bool>(iter__((size_t)idx), false);
+        }
+        const size_t made = add(key, value);
+        return pair<iterator, bool>(iter__(made), true);
+    }
+    // The last entry pointer moves into the hole (the entries themselves stay where they are); the result is the entry
+    // after the erased one in the ring.
+    iterator erase(const_iterator pos) {
+        __okay_link* next = pos.at__->next__;
+        items_.erase_swap(items_.index_of(pos.at__));
+        rebuild(items_.size());
+        return iterator(next);
+    }
+    // The position of the i-th entry of the array, or the end (Round 43).
+    iterator iter__(size_t i) { return iterator(items_.pos(i)); }
+    const_iterator iter__(size_t i) const { return const_iterator(items_.pos(i)); }
+    size_t erase(const K& key) {
+        const long long idx = slot_of(key);
+        if (idx < 0) return 0;
+        erase(iter__((size_t)idx));
+        return 1;
+    }
+    // [container.reqmts] == and != (Round 31): before, there were none and okay-ms compared the objects' bytes
+    // (SaveFramework.hpp's `m_values == o.m_values` on a std::map).
+    // Equal when they hold the same keys with equal values, in any order ([unord.req] 12).
+    bool operator==(const unordered_map& o) const {
+        if (size() != o.size()) return false;
+        for (const_iterator p = begin(); p != end(); ++p) {
+            const_iterator q = o.find(p->first);
+            if (q == o.end() || !(q->second == p->second)) return false;
+        }
+        return true;
+    }
+    bool operator!=(const unordered_map& o) const { return !(*this == o); }
+};
+
+template <typename K, typename V>
+class unordered_map<K, V, __okay_ordered_keys, void> {
+    map<K, V> items_;
+
+public:
+    typedef K key_type;
+    typedef V mapped_type;
+    typedef pair<K, V> value_type;
+    typedef size_t size_type;
+    typedef typename map<K, V>::iterator iterator;
+    typedef typename map<K, V>::const_iterator const_iterator;
+    unordered_map() {}
+    unordered_map(initializer_list<pair<K, V> > list) : items_(list) {}
+    template <typename It>
+    unordered_map(It first, It last) : items_(first, last) {}  // [unord.map.cnstr] 3 (Round 42)
+    size_t size() const { return items_.size(); }
+    bool empty() const { return items_.empty(); }
+    iterator begin() { return items_.begin(); }
+    const_iterator begin() const { return items_.begin(); }
+    iterator end() { return items_.end(); }
+    const_iterator end() const { return items_.end(); }
+    const_iterator cbegin() const { return items_.begin(); }
+    const_iterator cend() const { return items_.end(); }
+    void clear() { items_.clear(); }
+    void swap(unordered_map& other) { items_.swap(other.items_); }
+    void reserve(size_t) {}
+    size_t count(const K& key) const { return items_.count(key); }
+    bool contains(const K& key) const { return items_.contains(key); }
+    iterator find(const K& key) { return items_.find(key); }
+    const_iterator find(const K& key) const { return items_.find(key); }
+    V& operator[](const K& key) { return items_[key]; }
+    V& at(const K& key) { return items_.at(key); }
+    const V& at(const K& key) const { return items_.at(key); }
+    pair<iterator, bool> insert(const pair<K, V>& entry) { return items_.insert(entry); }
+    pair<iterator, bool> emplace(const K& key, const V& value) { return items_.emplace(key, value); }
+    pair<iterator, bool> insert_or_assign(const K& key, const V& value) { return items_.insert_or_assign(key, value); }
+    iterator erase(const_iterator pos) { return items_.erase(pos); }
+    size_t erase(const K& key) { return items_.erase(key); }
+    // [container.reqmts] == and != (Round 31): before, there were none and okay-ms compared the objects' bytes
+    // (SaveFramework.hpp's `m_values == o.m_values` on a std::map).
+    bool operator==(const unordered_map& o) const { return items_ == o.items_; }
+    bool operator!=(const unordered_map& o) const { return !(*this == o); }
+};
+// std::unordered_multimap ([unord.multimap]; Round 33, JsRuntime.cpp): okay-ms's multimap, so the key needs operator<
+// (as the default form of unordered_map above); the hasher and key-equality arguments are accepted and not used.
+template <typename K, typename V, typename H = __okay_ordered_keys, typename E = void>
+class unordered_multimap : public multimap<K, V> {};
+}

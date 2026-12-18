@@ -1,0 +1,32 @@
+module list_bench
+
+
+// Comparative test (section 22): the same work as list_bench.cpp (std::vector and std::sort), same checksums.
+// 1,000,000 pseudo-random numbers pushed, summed, sorted, and a position-weighted sum of the sorted list.
+
+function Step(unsigned long x) -> unsigned long {
+    return (x *% 6364136223846793005) +% 1442695040888963407
+}
+
+function main() {
+    unsigned long n = 1000000
+    List<long> l = List<long>()
+    unsigned long seed = 3
+    for (unsigned long i = 0; i < n; i++) {
+        seed = Step(seed)
+        l.Push((seed >> 24) as long - 549755813888)
+    }
+    long total = 0
+    for (unsigned long i = 0; i < n; i++) {
+        total +%= l.Get(i)
+    }
+    print(total)
+    l.Sort()
+    unsigned long weighted = 0
+    for (unsigned long i = 0; i < n; i++) {
+        weighted +%= l.Get(i) as unsigned long *% (i + 1)
+    }
+    print(l.Get(0))
+    print(l.Get(n - 1))
+    print(weighted)
+}

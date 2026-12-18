@@ -1,0 +1,12 @@
+module list_pop_empty
+
+// Pop on an empty List is a panic (section 22).
+
+function main() {
+    List<string> l = List<string>()
+    l.Push(string("a"))
+    string a = l.Pop()
+    print(a.AsStr())
+    string b = l.Pop()
+    print(b.AsStr())
+}

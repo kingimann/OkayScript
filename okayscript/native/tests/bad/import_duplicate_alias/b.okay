@@ -1,0 +1,5 @@
+module b
+
+public function two() -> int {
+    return 2
+}

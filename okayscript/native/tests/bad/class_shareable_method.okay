@@ -1,0 +1,12 @@
+module class_shareable_method
+shareable class Log {
+    List<long> lines
+    constructor() {
+        lines.Push(1)
+    }
+    function Add(long v) {
+        lines.Push(v)
+    }
+}
+function main() {
+}

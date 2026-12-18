@@ -1,0 +1,27 @@
+module layout
+
+struct Mixed {
+    public unsigned char a
+    public long b
+    public bool c
+    public short d
+    public unsigned int e
+}
+
+function main() {
+    var m = Mixed { a = 255, b = -1, c = true, d = -300, e = 4000000000 }
+    print(m.a)
+    print(m.b)
+    print(m.c)
+    print(m.d)
+    print(m.e)
+    unsafe {
+        ptr<Mixed> p = &m
+        unsigned long base = p as unsigned long
+        print((&m.b as unsigned long) - base)
+        print((&m.c as unsigned long) - base)
+        print((&m.d as unsigned long) - base)
+        print((&m.e as unsigned long) - base)
+        print(((p + 1) as unsigned long) - base)
+    }
+}

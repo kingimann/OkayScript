@@ -1,0 +1,15 @@
+module sieve
+
+const LIMIT = 50
+
+function main() {
+    bool[LIMIT] composite
+    int count = 0
+    for (int n = 2; n < LIMIT; n++) {
+        if (composite[n]) { continue }
+        print(n)
+        count++
+        for (int m = n * n; m < LIMIT; m += n) { composite[m] = true }
+    }
+    print(count)
+}

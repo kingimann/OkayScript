@@ -1,0 +1,27 @@
+module consts
+
+const WIDTH = 8
+const HEIGHT = WIDTH / 2
+const long BIG = 5000000000
+const unsigned char TOP = 255
+const FLAG = true
+const AREA = WIDTH * HEIGHT + 1
+
+function main() {
+    const LOCAL = 3
+    const int DOUBLE = LOCAL * 2
+    print(WIDTH)
+    print(HEIGHT)
+    print(BIG)
+    print(TOP)
+    print(FLAG)
+    print(AREA)
+    print(LOCAL)
+    print(DOUBLE)
+    unsigned char small = WIDTH                    // a constant without a type takes the type it is used as
+    long wide = WIDTH * 1000000000
+    print(small)
+    print(wide)
+    if (FLAG && DOUBLE > 5) { print(1) } else { print(0) }
+    print(BIG / 1000)
+}

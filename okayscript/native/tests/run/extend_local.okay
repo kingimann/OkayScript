@@ -1,0 +1,42 @@
+module extend_local
+
+// `extend` in the module that declares the struct: methods split over two places, and an interface added later.
+interface Printable {
+    function Show(this)
+}
+
+struct Point {
+    public long x
+    public long y
+}
+
+extend Point : Printable {
+    public function Show(this) {
+        print(x)
+        print(y)
+    }
+    public function Sum(this) -> long {
+        return x + y
+    }
+    public function Move(ref this, long dx) {
+        x += dx
+    }
+}
+
+extend Point {
+    public function Twice(this) -> long {
+        return Sum() * 2                   // a method from the other `extend`
+    }
+}
+
+function ShowAll(Printable p) {
+    p.Show()
+}
+
+function main() {
+    Point p = Point { x = 3, y = 4 }
+    p.Move(10)
+    print(p.Sum())
+    print(p.Twice())
+    ShowAll(p)
+}

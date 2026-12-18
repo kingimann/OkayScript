@@ -1,0 +1,11 @@
+module extend_enum
+// Only a struct or a class can be extended.
+enum Color {
+    Red,
+}
+extend Color {
+    function Code(this) -> long {
+        return 1
+    }
+}
+function main() {}

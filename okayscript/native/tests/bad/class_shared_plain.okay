@@ -1,0 +1,8 @@
+module class_shared_plain
+import okay.sync
+class Node {
+    long v
+}
+function main() {
+    var s = sync.Shared<Node>(Node())
+}

@@ -1,0 +1,17 @@
+module i32test
+
+function main() {
+    int m = 2147483647
+    m += 1
+    print(m)
+    int n = -7
+    print(n / 2)
+    print(n % 3)
+    print(n >> 1)
+    print(n << 2)
+    int big = 65536
+    print(big * big)
+    print(big * 32768)
+    int low = -2147483648
+    print(low / 2)    // (low / -1 panics since stage 3a: see panic/min_divided_by_minus_one)
+}

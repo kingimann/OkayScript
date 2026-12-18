@@ -1,0 +1,8 @@
+module class_channel_plain
+import okay.sync
+class Node {
+    long v
+}
+function main() {
+    var ch = sync.Channel<Node>(4)
+}

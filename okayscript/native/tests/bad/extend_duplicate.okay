@@ -1,0 +1,14 @@
+module extend_duplicate
+// `extend` cannot write a method the struct already has.
+struct P {
+    long x
+    function Get(this) -> long {
+        return x
+    }
+}
+extend P {
+    function Get(this) -> long {
+        return 0
+    }
+}
+function main() {}

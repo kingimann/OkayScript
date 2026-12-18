@@ -1,0 +1,46 @@
+module err_lambda
+
+// Lambdas cannot throw (a function value carries no error), but they can call functions that throw and handle the
+// error inside, with `catch` or a `try` block (design note 35).
+
+enum Bad {
+    Odd(int v),
+}
+
+function Half(int v) -> int throws Bad {
+    if (v % 2 != 0) {
+        throw Bad.Odd(v)
+    }
+    return v / 2
+}
+
+function Apply((int) => int f, int v) -> int {
+    return f(v)
+}
+
+function main() {
+    int fallback = -1
+    (int) => int half = (int v) => Half(v) catch fallback
+    print(Apply(half, 10))
+    print(Apply(half, 7))
+    (int) => int explain = (int v) => {
+        try {
+            return try Half(v) * 10
+        } catch (Bad e) {
+            match (e) {
+                Odd(x) => return -x
+            }
+        }
+    }
+    print(Apply(explain, 8))
+    print(Apply(explain, 9))
+    List<int> values = List<int>()
+    for i in 0..6 {
+        values.Push(i)
+    }
+    int sum = 0
+    foreach (item in values) {
+        sum = sum + Apply(half, item)
+    }
+    print(sum)  // 0 -1 1 -1 2 -1 = 0
+}

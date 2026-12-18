@@ -1,0 +1,125 @@
+module lexer_bench
+
+
+// Comparative test (section 22, 32): the same work as lexer_bench.cpp, same checksums. A hand-written scanner (as a
+// compiler's lexer is) over 2 MB of generated source text: identifiers, numbers, strings, line comments and one-
+// and two-character operators, counted by kind with a hash of every identifier. Our own code.
+
+function IsIdStart(unsigned char c) -> bool { return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 }
+function IsDigit(unsigned char c) -> bool { return c >= 48 && c <= 57 }
+
+function main() {
+    // the source: pieces picked by a pseudo-random sequence
+    List<unsigned char> src = List<unsigned char>()
+    unsigned long seed = 99
+    while (src.Length() < 2000000) {
+        seed = (seed *% 6364136223846793005) +% 1442695040888963407
+        unsigned long r = seed >> 33
+        unsigned long kind = r % 8
+        if (kind < 3) {
+            unsigned long len = 1 + r / 8 % 9
+            for (unsigned long i = 0; i < len; i++) {
+                src.Push((97 + (r >> (i % 20)) % 26) as unsigned char)
+            }
+        } else if (kind == 3) {
+            unsigned long v = r % 100000
+            while (true) {
+                src.Push((48 + v % 10) as unsigned char)
+                v = v / 10
+                if (v == 0) {
+                    break
+                }
+            }
+        } else if (kind == 4) {
+            src.Push(34)
+            for (unsigned long i = 0; i < r % 12; i++) {
+                src.Push(32 + ((r >> i) % 2) as unsigned char * 65)
+            }
+            src.Push(34)
+        } else if (kind == 5) {
+            src.Push(47)
+            src.Push(47)
+            src.Push(32)
+            src.Push(120)
+            src.Push(10)
+        } else if (kind == 6) {
+            unsigned long o = r % 6
+            if (o == 0) {
+                src.Push(61)
+                src.Push(61)
+            } else if (o == 1) {
+                src.Push(43)
+            } else if (o == 2) {
+                src.Push(60)
+                src.Push(61)
+            } else if (o == 3) {
+                src.Push(40)
+            } else if (o == 4) {
+                src.Push(41)
+            } else {
+                src.Push(59)
+            }
+        }
+        src.Push(32)
+        if (r % 13 == 0) {
+            src.Push(10)
+        }
+    }
+    unsigned long n = src.Length()
+    unsigned long ids = 0
+    unsigned long nums = 0
+    unsigned long strs = 0
+    unsigned long ops = 0
+    unsigned long lines = 1
+    unsigned long idHash = 0
+    for (int rep = 0; rep < 10; rep++) {
+        unsigned long i = 0
+        while (i < n) {
+            unsigned char c = src[i]
+            if (c == 32) {
+                i++
+            } else if (c == 10) {
+                lines++
+                i++
+            } else if (IsIdStart(c)) {
+                unsigned long h = 5381
+                while (i < n && (IsIdStart(src[i]) || IsDigit(src[i]))) {
+                    h = (h *% 33) +% src[i] as unsigned long
+                    i++
+                }
+                idHash = (idHash *% 3) +% h
+                ids++
+            } else if (IsDigit(c)) {
+                while (i < n && IsDigit(src[i])) {
+                    i++
+                }
+                nums++
+            } else if (c == 34) {
+                i++
+                while (i < n && src[i] != 34) {
+                    i++
+                }
+                i++
+                strs++
+            } else if (c == 47 && i + 1 < n && src[i + 1] == 47) {
+                while (i < n && src[i] != 10) {
+                    i++
+                }
+            } else {
+                if (i + 1 < n && src[i + 1] == 61) {
+                    i += 2
+                } else {
+                    i++
+                }
+                ops++
+            }
+        }
+    }
+    print(n)
+    print(ids)
+    print(nums)
+    print(strs)
+    print(ops)
+    print(lines)
+    print(idHash)
+}

@@ -1,0 +1,67 @@
+module class_literal
+import okay.mem
+
+// `C { field = value, .. }` makes a class object with these fields (design note 38.7), as a struct literal makes a
+// struct: fields left out take their starting values, a weak field left out starts empty, and Init is not run.
+
+class Item {
+    public string name
+    public long count = 1
+    public Item? next = Optional<Item>.None
+    public weak Item owner
+    destructor() {
+        print(name.AsStr())
+    }
+}
+
+class Box3 {
+    public long x
+    public long y
+    public long z
+    public function Sum(this) -> long { return x + y + z }
+}
+
+enum Bad {
+    No,
+}
+
+function Fails(bool bad) -> long throws Bad {
+    if (bad) {
+        throw Bad.No
+    }
+    return 5
+}
+
+function Make(bool bad) -> long throws Bad {
+    Item it = Item { name = string("temp"), count = try Fails(bad) }  // an error here lets the half-made object go
+    return it.count
+}
+
+function Try(bool bad) {
+    try {
+        print(try Make(bad))
+    } catch (Bad e) {
+        print("error")
+    }
+}
+
+function Run() {
+    Box3 b = Box3 { x = 1, y = 2, z = 3 }
+    print(b.Sum())                                            // 6
+    Item a = Item { name = string("a") }
+    print(a.count)                                            // 1: its starting value
+    Item c = Item { name = string("c"), count = 3, next = Optional<Item>.Has(a), owner = a }
+    match (c.owner) {
+        Has(o) => print(o.name.AsStr())                        // a
+        None => print("none")
+    }
+    Try(false)                                                // temp, then 5
+    Try(true)                                                 // temp (the half-made object is let go), then error
+    print(mem.LiveObjects())                                  // 3
+}                                                             // c (and the a it holds), then b: c, a
+
+function main() {
+    Run()
+    print(mem.LiveObjects())                                  // 0
+    print(mem.LiveBlocks())                                   // 0
+}

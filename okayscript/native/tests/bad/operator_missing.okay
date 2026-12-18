@@ -1,0 +1,8 @@
+module operator_missing
+struct P {
+    public int x
+}
+function main() {
+    P a = P { x = 1 }
+    P b = a * a
+}

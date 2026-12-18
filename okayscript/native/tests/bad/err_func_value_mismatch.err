@@ -1,0 +1,1 @@
+bad/err_func_value_mismatch.okay:11:33: error OS2002: expected (long) => long throws E, found (long) => long

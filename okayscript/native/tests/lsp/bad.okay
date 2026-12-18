@@ -1,0 +1,6 @@
+module broken
+
+function main() {
+    int a = 1
+    print(a + missing)
+}

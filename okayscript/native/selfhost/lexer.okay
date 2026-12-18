@@ -1,0 +1,884 @@
+module lexer
+
+// The OkayScript lexer, written in OkayScript: self-hosting step 1 (design note 9.2 and 27). A port of
+// okayscript/src/Lexer.cpp (Scan: the tokens every OkayScript file is read as) and of the native compiler's module
+// lexing in okayscript/native/src/ModuleParser.cpp (LexModule: Scan with '@' attributes, errors OS1001).
+// Same tokens, kinds, texts, numbers, lines, columns and error messages as the C++; tests/selfhost/run_selfhost.sh
+// compares the two on every .okay file of the repository and on random inputs. Once this lexer is in the bootstrap
+// (design note 9.3) the C++ lexer is deleted (rule 19d); until then both stay and must agree. Our own code: a port of
+// our own C++ (written for this project), nothing from any other lexer.
+//
+// Positions: lines and columns count from 1; a column counts bytes, and a carriage return does not move it (as the
+// C++). A failed function leaves its message and position in the Scanner and returns false (no exceptions yet,
+// design note 4).
+
+// The token kinds, in Token.hpp's order (the dump prints the number).
+public enum Tok : unsigned char {
+    End, Number, string, InterpString, Ident,
+    Var, If, Else, While, For, In, Function, Return, True, False, Break, Continue,
+    Question, Colon, QuestionQuestion, QuestionQuestionEq, QuestionDot,
+    Plus, Minus, Star, Slash, Percent,
+    Assign, PlusEq, MinusEq, StarEq, SlashEq, Inc, Dec,
+    Eq, Ne, Lt, Gt, Le, Ge, Not, And, Or,
+    LParen, RParen, LBrace, RBrace, LBracket, RBracket, Comma, Semicolon,
+    Dot, PercentEq, BitAnd, BitOr, BitXor, Arrow,
+    BitNot, Shl, Shr, Is, ResultArrow, At, Char
+}
+
+public struct Token {
+    public Tok kind
+    public string text      // a name's or number's text, a string's bytes after its escapes; empty for the rest
+    public double number    // a number's value (std::stod of its text); a character literal's code point
+    public int line
+    public int column
+    public bool suffix      // a number written with a C# suffix (5f, 2d)
+    public bool isLong      // a number with the suffix L
+}
+
+// The first mistake: `code` is "" from Scan and "OS1001" from LexModule.
+public struct LexError {
+    public string code
+    public string message
+    public int line
+    public int column
+}
+
+public function NewToken(Tok kind, int line) -> Token {
+    return Token { kind = kind, text = string(""), number = 0.0, line = line, column = 0, suffix = false, isLong = false }
+}
+
+// Token.hpp's TokName: a short readable name of a kind, for messages and the dump.
+public function TokName(Tok t) -> string_view {
+    match (t) {
+        End => return "end of file"
+        Number => return "number"
+        Tok.string => return "string"
+        InterpString => return "interpolated string"
+        Ident => return "identifier"
+        Var => return "'var'"
+        If => return "'if'"
+        Else => return "'else'"
+        While => return "'while'"
+        For => return "'for'"
+        In => return "'in'"
+        Function => return "'function'"
+        Return => return "'return'"
+        True => return "'true'"
+        False => return "'false'"
+        Break => return "'break'"
+        Continue => return "'continue'"
+        Question => return "'?'"
+        Colon => return "':'"
+        QuestionQuestion => return "'??'"
+        QuestionQuestionEq => return "'??='"
+        QuestionDot => return "'?.'"
+        Plus => return "'+'"
+        Minus => return "'-'"
+        Star => return "'*'"
+        Slash => return "'/'"
+        Percent => return "'%'"
+        Assign => return "'='"
+        PlusEq => return "'+='"
+        MinusEq => return "'-='"
+        StarEq => return "'*='"
+        SlashEq => return "'/='"
+        Inc => return "'++'"
+        Dec => return "'--'"
+        Eq => return "'=='"
+        Ne => return "'!='"
+        Lt => return "'<'"
+        Gt => return "'>'"
+        Le => return "'<='"
+        Ge => return "'>='"
+        Not => return "'!'"
+        And => return "'&&'"
+        Or => return "'||'"
+        LParen => return "'('"
+        RParen => return "')'"
+        LBrace => return "'{'"
+        RBrace => return "'}'"
+        LBracket => return "'['"
+        RBracket => return "']'"
+        Comma => return "','"
+        Semicolon => return "';'"
+        Dot => return "'.'"
+        PercentEq => return "'%='"
+        BitAnd => return "'&'"
+        BitOr => return "'|'"
+        BitXor => return "'^'"
+        Arrow => return "'=>'"
+        BitNot => return "'~'"
+        Shl => return "'<<'"
+        Shr => return "'>>'"
+        Is => return "'is'"
+        ResultArrow => return "'->'"
+        At => return "'@'"
+        Char => return "char"
+    }
+}
+
+// ---- bytes (C's <ctype.h> in the "C" locale: ASCII only, as the C++ lexer reads them)
+const unsigned char NL = 10
+const unsigned char CR = 13
+const unsigned char QUOTE = 34
+const unsigned char APOS = 39
+const unsigned char BACKSLASH = 92
+const unsigned char DOT = 46
+
+function IsDigit(unsigned char c) -> bool {
+    return c >= 48 && c <= 57
+}
+function IsAlpha(unsigned char c) -> bool {
+    return (c >= 65 && c <= 90) || (c >= 97 && c <= 122)
+}
+function IsAlnum(unsigned char c) -> bool {
+    return IsDigit(c) || IsAlpha(c)
+}
+function IsXDigit(unsigned char c) -> bool {
+    return IsDigit(c) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102)
+}
+// What strtod reads at the start of s: digits, a '.' and digits, and with `exponent` also an exponent (e or E, an
+// optional sign, at least one digit).
+function NumberPrefix(string_view s, bool exponent) -> string_view {
+    unsigned long i = 0
+    while (i < s.length && IsDigit(s[i])) {
+        i++
+    }
+    if (i < s.length && s[i] == DOT) {
+        i++
+        while (i < s.length && IsDigit(s[i])) {
+            i++
+        }
+    }
+    if (exponent && i < s.length && (s[i] == 101 || s[i] == 69)) {
+        unsigned long j = i + 1
+        if (j < s.length && (s[j] == 43 || s[j] == 45)) {
+            j++
+        }
+        if (j < s.length && IsDigit(s[j])) {
+            while (j < s.length && IsDigit(s[j])) {
+                j++
+            }
+            i = j
+        }
+    }
+    return s[0..i]
+}
+
+// Bytes from..to of s appended to out. The source may hold any bytes (it is not checked as UTF-8, as in the C++), so
+// it is never sliced as a string_view: a slice must start and end on a UTF-8 character boundary.
+function AppendRange(ref string out, string_view s, unsigned long from, unsigned long to) {
+    unsafe {
+        out.AppendBytes(s.Data() + from, to - from)
+    }
+}
+
+// A message as the C++ shows it: its errors are std::runtime_errors, whose what() is a C string, so a message ends at
+// its first 0 byte ("unexpected character '" for a 0 byte in the source).
+function AppendMessage(ref string out, string_view text) {
+    for (unsigned long i = 0; i < text.length; i++) {
+        if (text[i] == 0) {
+            return
+        }
+        out.PushByte(text[i])
+    }
+}
+
+// ---- Scan: okayscript/src/Lexer.cpp
+struct Scanner {
+    string_view src
+    unsigned long pos
+    int line
+    int col
+    public string message   // the error, when a function returned false
+    public int errLine
+    public int errCol
+    public bool attributes  // '@' before a name is Tok.At (LexModule; round E3): the C++ Lexer's `attributes`
+
+    public constructor(string_view source) {
+        src = source
+        pos = 0
+        line = 1
+        col = 1
+    }
+    function AtEnd(this) -> bool {
+        return pos >= src.length
+    }
+    function Peek(this, unsigned long o) -> unsigned char {
+        if (pos + o < src.length) {
+            return src[pos + o]
+        }
+        return 0
+    }
+    function Advance(ref this) -> unsigned char {
+        unsigned char c = src[pos]
+        pos++
+        if (c == NL) {
+            line++
+            col = 1
+        } else if (c != CR) {
+            col++
+        }
+        return c
+    }
+    function Fail(ref this, string_view text, int l, int c) -> bool {
+        message.Clear()
+        AppendMessage(ref message, text)
+        errLine = l
+        errCol = c
+        return false
+    }
+
+    function SkipTrivia(ref this) {
+        while (!AtEnd()) {
+            unsigned char c = Peek(0)
+            if (c == 32 || c == 9 || c == CR || c == NL) {
+                Advance()
+            } else if (c == 47 && Peek(1) == 47) {
+                while (!AtEnd() && Peek(0) != NL) {
+                    Advance()
+                }
+            } else if (c == 47 && Peek(1) == 42) {  // /* block comment */
+                Advance()
+                Advance()
+                while (!AtEnd() && !(Peek(0) == 42 && Peek(1) == 47)) {
+                    Advance()
+                }
+                if (!AtEnd()) {
+                    Advance()
+                    Advance()
+                }
+            } else if (c == 35) {  // # to the end of the line
+                while (!AtEnd() && Peek(0) != NL) {
+                    Advance()
+                }
+            } else {
+                break
+            }
+        }
+    }
+
+    // Letters, digits and '_' from here appended to w (a word glued to a number, for the message).
+    function Glued(ref this, ref string w) {
+        while (IsAlnum(Peek(0)) || Peek(0) == 95) {
+            w.PushByte(Advance())
+        }
+    }
+
+    // A number (Lexer::Number): decimal, an exponent, hex 0x and binary 0b (their text the decimal digits); the
+    // suffixes f, d and L; the malformed numbers are errors here. A '.' before another '.' ends the number (a range).
+    function Number(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        t.kind = Tok.Number
+        unsigned char p1 = Peek(1)
+        if (Peek(0) == 48 && (p1 == 120 || p1 == 88 || p1 == 98 || p1 == 66) && (IsAlnum(Peek(2)) || Peek(2) == 95)) {
+            string spelled = string("")
+            spelled.PushByte(Advance())
+            spelled.PushByte(Advance())
+            unsigned long base = 2
+            if (p1 == 120 || p1 == 88) {
+                base = 16
+            }
+            Glued(ref spelled)
+            string_view sp = spelled.AsStr()
+            unsigned long v = 0
+            for (unsigned long k = 2; k < sp.length; k++) {
+                unsigned char c = sp[k]
+                unsigned long d = 99
+                if (c >= 48 && c <= 57) {
+                    d = (c - 48) as unsigned long
+                } else if (c >= 97 && c <= 102) {
+                    d = (c - 87) as unsigned long
+                } else if (c >= 65 && c <= 70) {
+                    d = (c - 55) as unsigned long
+                }
+                if (d >= base) {
+                    string m = string("`")
+                    m.Append(sp)
+                    m.Append("` is not a number: '")
+                    m.PushByte(c)
+                    m.Append($"' is not a base-{base} digit")
+                    return Fail(m.AsStr(), sl, sc)
+                }
+                if (v > (18446744073709551615 - d) / base) {
+                    string m = string("`")
+                    m.Append(sp)
+                    m.Append("` does not fit in unsigned long")
+                    return Fail(m.AsStr(), sl, sc)
+                }
+                v = v * base + d
+            }
+            t.text.AppendU64(v)
+            t.number = v as double
+            return true
+        }
+        unsigned long start = pos
+        while (IsDigit(Peek(0)) || (Peek(0) == DOT && Peek(1) != DOT)) {
+            Advance()
+        }
+        AppendRange(ref t.text, src, start, pos)
+        string_view s = t.text.AsStr()  // digits and dots
+        unsigned char before = 32
+        if (start > 0) {
+            before = src[start - 1]
+        }
+        if (s[0] == DOT && (IsAlnum(before) || before == 95 || before == 41 || before == 93)) {
+            // a tuple's item (`t.0.1`): read as written, for the parser
+            double tv = 0.0
+            ParseF64Status(NumberPrefix(s, false), ref tv)
+            t.number = tv
+            return true
+        }
+        unsigned long dots = 0
+        for (unsigned long k = 0; k < s.length; k++) {
+            if (s[k] == DOT) {
+                dots++
+            }
+        }
+        if (dots > 1) {
+            string m = string("'")
+            m.Append(s)
+            m.Append("' is not a number (more than one '.')")
+            return Fail(m.AsStr(), sl, sc)
+        }
+        // an exponent: e or E, an optional sign, at least one digit
+        unsigned char e = Peek(0)
+        if ((e == 101 || e == 69) && (IsDigit(Peek(1)) || ((Peek(1) == 43 || Peek(1) == 45) && IsDigit(Peek(2))))) {
+            t.text.PushByte(Advance())
+            if (!IsDigit(Peek(0))) {
+                t.text.PushByte(Advance())
+            }
+            while (IsDigit(Peek(0))) {
+                t.text.PushByte(Advance())
+            }
+        }
+        s = t.text.AsStr()
+        bool fraction = s.Find(".") >= 0 || s.Find("e") >= 0 || s.Find("E") >= 0
+        // C# suffixes: 5f, 1.0f, 2d (a decimal anyway), and 123L (a 64-bit whole number)
+        unsigned char p = Peek(0)
+        if (p == 102 || p == 70 || p == 100 || p == 68) {
+            Advance()
+            t.suffix = true
+        } else if ((p == 76 || p == 108) && !IsAlnum(Peek(1)) && Peek(1) != 95) {
+            if (fraction) {
+                return Fail("a number with a fraction can't be a whole number (L)", line, col)
+            }
+            Advance()
+            t.isLong = true
+        }
+        if (IsAlnum(Peek(0)) || Peek(0) == 95) {
+            string w = string("'")
+            w.Append(s)
+            if (t.suffix || t.isLong) {
+                w.PushByte(src[pos - 1])
+            }
+            Glued(ref w)
+            w.Append("' is not a number")
+            return Fail(w.AsStr(), sl, sc)
+        }
+        // too large for a double, or so small that nothing is left (a subnormal 5e-324 is a number)
+        double v = 0.0
+        if (ParseF64Status(NumberPrefix(s, true), ref v) == 2 && (v == 0.0 || v > 1.7976931348623157e308)) {
+            return Fail("number out of range", sl, sc)
+        }
+        t.number = v
+        return true
+    }
+
+    // The escape whose backslash (at el:ec) was just read (Lexer::ScriptEscape): its character appended as UTF-8 (a
+    // `\xHH` above \x7F as that one byte), or false. `interp`: in $"..." a { or } from an escape is doubled, and `\{`
+    // gets its own message.
+    function Escape(ref this, ref string out, int el, int ec, bool interp) -> bool {
+        unsigned long j = pos - 1
+        unsigned long cp = 0
+        string problem = string("")
+        bool raw = false
+        if (!ReadEscape(src, ref j, ref cp, "string", true, ref raw, ref problem)) {
+            if (interp && (Peek(0) == 123 || Peek(0) == 125)) {
+                return Fail("write `{{` or `}}` for a brace in an interpolated string, not a backslash", el, ec)
+            }
+            return Fail(problem.AsStr(), el, ec)
+        }
+        while (pos < j) {
+            Advance()
+        }
+        if (interp && (cp == 123 || cp == 125)) {
+            out.PushByte(cp as unsigned char)
+        }
+        if (raw) {
+            out.PushByte(cp as unsigned char)
+        } else {
+            out.Push((cp as unsigned int) as char)
+        }
+        return true
+    }
+
+    function StringLit(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        Advance()  // the opening quote
+        while (!AtEnd() && Peek(0) != QUOTE) {
+            int el = line
+            int ec = col
+            unsigned char c = Advance()
+            if (c == BACKSLASH && !AtEnd()) {
+                if (!Escape(ref t.text, el, ec, false)) {
+                    return false
+                }
+                continue
+            }
+            t.text.PushByte(c)
+        }
+        if (AtEnd()) {
+            return Fail("unterminated string", sl, sc)
+        }
+        Advance()  // the closing quote
+        t.kind = Tok.string
+        return true
+    }
+
+    // A character literal (Lexer::CharLiteral): exactly one character, as itself (UTF-8) or an escape; Tok.Char with
+    // its code point in `number` and its UTF-8 bytes in `text`. Errors at the opening quote.
+    function CharLit(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        Advance()
+        if (AtEnd() || Peek(0) == NL) {
+            return Fail("unterminated character literal", sl, sc)
+        }
+        if (Peek(0) == APOS) {
+            return Fail("an empty character literal", sl, sc)
+        }
+        unsigned long j = pos
+        unsigned long cp = 0
+        if (Peek(0) == BACKSLASH) {
+            string problem = string("")
+            bool raw = false
+            if (!ReadEscape(src, ref j, ref cp, "character literal", false, ref raw, ref problem)) {
+                return Fail(problem.AsStr(), sl, sc)
+            }
+        } else if (!DecodeUtf8At(src, ref j, ref cp)) {
+            return Fail("this character is not valid UTF-8", sl, sc)
+        }
+        while (pos < j) {
+            Advance()
+        }
+        if (Peek(0) != APOS) {
+            while (!AtEnd() && Peek(0) != APOS && Peek(0) != NL) {
+                Advance()
+            }
+            if (Peek(0) == APOS) {
+                return Fail("a character literal holds exactly one character", sl, sc)
+            }
+            return Fail("unterminated character literal", sl, sc)
+        }
+        Advance()
+        t.text.Push((cp as unsigned int) as char)
+        t.number = cp as double
+        t.kind = Tok.Char
+        return true
+    }
+
+    // $"Score: {score}": the inner text with its {expr} holes kept; the parser splits it.
+    function InterpLit(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        Advance()  // '$'
+        Advance()  // the opening quote
+        int hole = 0  // inside {expr}: a string there belongs to the expression ($"{ok ? "yes" : "no"}")
+        while (!AtEnd() && (hole > 0 || Peek(0) != QUOTE)) {
+            if (Peek(0) == NL && hole > 0) {
+                break
+            }
+            if (hole > 0 && Peek(0) == QUOTE) {  // a string inside the hole: copied as written
+                t.text.PushByte(Advance())
+                while (!AtEnd() && Peek(0) != QUOTE && Peek(0) != NL) {
+                    if (Peek(0) == BACKSLASH) {
+                        t.text.PushByte(Advance())
+                    }
+                    if (!AtEnd()) {
+                        t.text.PushByte(Advance())
+                    }
+                }
+                if (AtEnd() || Peek(0) != QUOTE) {
+                    return Fail("unterminated string", sl, sc)
+                }
+                t.text.PushByte(Advance())
+                continue
+            }
+            if (Peek(0) == 123) {
+                if (hole == 0 && Peek(1) == 123) {  // {{ stays as written
+                    t.text.PushByte(Advance())
+                    t.text.PushByte(Advance())
+                    continue
+                }
+                hole++
+            } else if (Peek(0) == 125 && hole > 0) {
+                hole--
+            }
+            int el = line
+            int ec = col
+            unsigned char c = Advance()
+            if (c == BACKSLASH && !AtEnd() && hole == 0) {
+                if (!Escape(ref t.text, el, ec, true)) {
+                    return false
+                }
+                continue
+            }
+            t.text.PushByte(c)
+        }
+        if (AtEnd()) {
+            return Fail("unterminated string", sl, sc)
+        }
+        Advance()  // the closing quote (or the line break that ended a hole, as the C++ does)
+        t.kind = Tok.InterpString
+        return true
+    }
+
+    // """text""" and $"""...""": many lines, no escapes; a line break right after the opening quotes is dropped.
+    function TripleLit(ref this, ref Token t, bool interp) -> bool {
+        int sl = line
+        int sc = col
+        if (interp) {
+            Advance()
+        }
+        Advance()
+        Advance()
+        Advance()
+        if (Peek(0) == CR && Peek(1) == NL) {
+            Advance()
+            Advance()
+        } else if (Peek(0) == NL) {
+            Advance()
+        }
+        while (!AtEnd() && !(Peek(0) == QUOTE && Peek(1) == QUOTE && Peek(2) == QUOTE)) {
+            unsigned char c = Advance()
+            if (c != CR) {
+                t.text.PushByte(c)
+            }
+        }
+        if (AtEnd()) {
+            return Fail("unterminated string (\"\"\" with no closing \"\"\")", sl, sc)
+        }
+        Advance()
+        Advance()
+        Advance()
+        if (interp) {
+            t.kind = Tok.InterpString
+        } else {
+            t.kind = Tok.string
+        }
+        return true
+    }
+
+    // @"text": many lines, no escapes, "" is one quote.
+    function VerbatimLit(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        Advance()
+        Advance()
+        while (true) {
+            if (AtEnd()) {
+                return Fail("unterminated string", sl, sc)
+            }
+            unsigned char c = Advance()
+            if (c == QUOTE) {
+                if (Peek(0) == QUOTE) {
+                    Advance()
+                    t.text.PushByte(QUOTE)
+                    continue
+                }
+                break
+            }
+            if (c != CR) {
+                t.text.PushByte(c)
+            }
+        }
+        t.kind = Tok.string
+        return true
+    }
+
+    // A name; dotted names (Input.GetKeyDown, transform.position.x) are one token.
+    function Ident(ref this, ref Token t) {
+        unsigned long start = pos
+        while (IsAlnum(Peek(0)) || Peek(0) == '_') {
+            Advance()
+        }
+        while (Peek(0) == DOT && (IsAlpha(Peek(1)) || Peek(1) == '_')) {
+            Advance()
+            while (IsAlnum(Peek(0)) || Peek(0) == '_') {
+                Advance()
+            }
+        }
+        AppendRange(ref t.text, src, start, pos)
+        t.kind = match (t.text.AsStr()) {
+            "var" => Tok.Var
+            "if" => Tok.If
+            "else" => Tok.Else
+            "while" => Tok.While
+            "for" => Tok.For
+            "in" => Tok.In
+            "function" => Tok.Function
+            "return" => Tok.Return
+            "true" => Tok.True
+            "false" => Tok.False
+            "break" => Tok.Break
+            "continue" => Tok.Continue
+            _ => Tok.Ident
+        }
+    }
+
+    // Whether the next byte is b; it is taken when it is.
+    function Take(ref this, unsigned char b) -> bool {
+        if (Peek(0) != b) {
+            return false
+        }
+        Advance()
+        return true
+    }
+
+    // `kind`, or `withEq` when the next byte is '=' (which it takes).
+    function OrEq(ref this, Tok kind, Tok withEq) -> Tok {
+        return if (Take('=')) withEq else kind
+    }
+
+    function Operator(ref this, ref Token t) -> bool {
+        int sl = line
+        int sc = col
+        unsigned char c = Advance()
+        t.kind = match (c) {
+            '+' => if (Take('+')) Tok.Inc else OrEq(Tok.Plus, Tok.PlusEq)
+            '-' => if (Take('-')) Tok.Dec else if (Take('>')) Tok.ResultArrow else OrEq(Tok.Minus, Tok.MinusEq)
+            '*' => OrEq(Tok.Star, Tok.StarEq)
+            '/' => OrEq(Tok.Slash, Tok.SlashEq)
+            '%' => OrEq(Tok.Percent, Tok.PercentEq)
+            '^' => Tok.BitXor
+            '~' => Tok.BitNot
+            '(' => Tok.LParen
+            ')' => Tok.RParen
+            '{' => Tok.LBrace
+            '}' => Tok.RBrace
+            '[' => Tok.LBracket
+            ']' => Tok.RBracket
+            '?' => if (Take('?')) OrEq(Tok.QuestionQuestion, Tok.QuestionQuestionEq) else if (Take('.')) Tok.QuestionDot else Tok.Question
+            ':' => Tok.Colon
+            ',' => Tok.Comma
+            ';' => Tok.Semicolon
+            '.' => Tok.Dot
+            '=' => if (Take('>')) Tok.Arrow else OrEq(Tok.Assign, Tok.Eq)
+            '!' => OrEq(Tok.Not, Tok.Ne)
+            '<' => OrEq(Tok.Lt, Tok.Le)
+            '>' => OrEq(Tok.Gt, Tok.Ge)
+            '&' => if (Take('&')) Tok.And else Tok.BitAnd
+            '|' => if (Take('|')) Tok.Or else Tok.BitOr
+            '@' => if (attributes) Tok.At else Tok.End
+            _ => Tok.End                     // no operator starts with this byte
+        }
+        if (t.kind == Tok.End) {
+            string text = string("unexpected character '")
+            text.PushByte(c)
+            text.Append("'")
+            return Fail(text.AsStr(), sl, sc)
+        }
+        return true
+    }
+
+    // Every token, ending with one End; false at the first mistake.
+    public function Scan(ref this, ref List<Token> out) -> bool {
+        while (!AtEnd()) {
+            SkipTrivia()
+            if (AtEnd()) {
+                break
+            }
+            int l = line
+            int c0 = col
+            unsigned char c = Peek(0)
+            Token t = NewToken(Tok.End, l)
+            bool ok = true
+            // a '.' starts a number before a digit, but not as a range's second dot (`i..3`)
+            bool dotNumber = c == DOT && IsDigit(Peek(1)) && !(pos > 0 && src[pos - 1] == DOT)
+            if (IsDigit(c) || dotNumber) {
+                ok = Number(ref t)
+            } else if (IsAlpha(c) || c == 95) {
+                Ident(ref t)
+            } else if (c == QUOTE && Peek(1) == QUOTE && Peek(2) == QUOTE) {
+                ok = TripleLit(ref t, false)
+            } else if (c == QUOTE) {
+                ok = StringLit(ref t)
+            } else if (c == APOS) {
+                ok = CharLit(ref t)
+            } else if (c == 36 && Peek(1) == QUOTE && Peek(2) == QUOTE && Peek(3) == QUOTE) {
+                ok = TripleLit(ref t, true)
+            } else if (c == 36 && Peek(1) == QUOTE) {
+                ok = InterpLit(ref t)
+            } else if (c == 64 && Peek(1) == QUOTE) {
+                ok = VerbatimLit(ref t)
+            } else {
+                ok = Operator(ref t)
+            }
+            if (!ok) {
+                return false
+            }
+            t.line = l
+            t.column = c0
+            out.Push(t)
+        }
+        Token end = NewToken(Tok.End, line)
+        end.column = col
+        out.Push(end)
+        return true
+    }
+}
+
+function SetError(ref LexError err, string_view code, string_view message, int line, int column) {
+    err.code.Clear()
+    err.code.Append(code)
+    err.message.Clear()
+    AppendMessage(ref err.message, message)
+    err.line = line
+    err.column = column
+}
+
+// The tokens of `src` as okayscript/src/Lexer.cpp's Scan gives them (what script files and the VM read); false and
+// `err` (code "") at the first mistake.
+public function Scan(string_view src, ref List<Token> out, ref LexError err, bool attributes = false) -> bool {
+    Scanner sc = Scanner(src)
+    sc.attributes = attributes
+    if (!sc.Scan(ref out)) {
+        SetError(ref err, "", sc.message.AsStr(), sc.errLine, sc.errCol)
+        return false
+    }
+    return true
+}
+
+// ---- characters and escapes (Lexer.cpp's DecodeUtf8At and ReadEscape)
+
+// RFC 3629: a Unicode scalar value (no surrogates, nothing above U+10FFFF).
+function ValidScalar(unsigned long cp) -> bool {
+    return cp <= 1114111 && !(cp >= 55296 && cp <= 57343)
+}
+
+// The UTF-8 sequence at s[i] (no overlong forms, no surrogates, nothing above U+10FFFF) into cp; i moves past it. False,
+// and i unchanged, when the bytes there are not one. Decoded by okay.core's Utf8Decode (OkayScript's one UTF-8 decoder):
+// it reads broken bytes as U+FFFD, and a real U+FFFD is the three bytes EF BF BD.
+function DecodeUtf8At(string_view s, ref unsigned long i, ref unsigned long cp) -> bool {
+    unsigned int v = 0
+    unsigned long n = 0
+    unsafe {
+        ptr<unsigned char> p = s.Data() + i
+        n = Utf8Decode(p, s.length - i, &v)
+        if (v == 65533 && !(n == 3 && p[0] == 239)) {
+            return false
+        }
+    }
+    cp = v as unsigned long
+    i = i + n
+    return true
+}
+
+// The value of one hex digit (IsXDigit is true for it).
+function HexDigit(unsigned char d) -> unsigned long {
+    if (d <= 57) {
+        return (d - 48) as unsigned long
+    }
+    return ((d | 32) - 87) as unsigned long
+}
+
+// The escape at s[i] (a backslash) into cp, with i moved past it; "" or the message into `problem`. `\xHH` above \x7F
+// is one byte (raw set) where allowRaw (a string), refused where not (a character literal); design note 112.
+function ReadEscape(string_view s, ref unsigned long i, ref unsigned long cp, string_view what, bool allowRaw, ref bool raw,
+                    ref string problem) -> bool {
+    unsigned long start = i
+    raw = false
+    i++
+    if (i >= s.length) {
+        problem.Append($"unterminated {what}")
+        return false
+    }
+    unsigned char c = s[i]
+    i++
+    if (c == 110) {
+        cp = 10
+        return true
+    } else if (c == 116) {
+        cp = 9
+        return true
+    } else if (c == 114) {
+        cp = 13
+        return true
+    } else if (c == 48) {
+        cp = 0
+        return true
+    } else if (c == BACKSLASH || c == QUOTE || c == APOS) {
+        cp = c as unsigned long
+        return true
+    } else if (c == 120) {
+        // \xHH
+        if (i + 1 >= s.length || !IsXDigit(s[i]) || !IsXDigit(s[i + 1])) {
+            problem.Append("`\\x` needs two hex digits, as in \\x41")
+            return false
+        }
+        cp = HexDigit(s[i]) * 16 + HexDigit(s[i + 1])
+        i = i + 2
+        if (cp < 128) {
+            return true
+        }
+        if (!allowRaw) {
+            string_view digits = "0123456789ABCDEF"
+            problem.Append("`")
+            AppendRange(ref problem, s, start, i)
+            problem.Append($"` is above \\x7F: a {what} holds one Unicode character, which is written \\u{{")
+            problem.PushByte(digits[cp / 16])
+            problem.PushByte(digits[cp % 16])
+            problem.Append("}")
+            return false
+        }
+        raw = true
+        return true
+    } else if (c != 117) {
+        problem.Append("unknown escape `\\")
+        problem.PushByte(c)
+        problem.Append($"` in a {what}")
+        return false
+    }
+    // \u{hex}
+    if (i >= s.length || s[i] != 123) {
+        problem.Append("`\\u` needs {hex digits}, as in \\u{1F600}")
+        return false
+    }
+    i++
+    unsigned long v = 0
+    unsigned long digits = 0
+    while (i < s.length && IsXDigit(s[i])) {
+        v = v * 16 + HexDigit(s[i])
+        i++
+        digits++
+        if (digits > 8) {
+            break
+        }
+    }
+    if (i >= s.length || s[i] != 125 || digits == 0) {
+        problem.Append("`\\u` needs {hex digits}, as in \\u{1F600}")
+        return false
+    }
+    i++
+    if (!ValidScalar(v)) {
+        problem.Append("`")
+        AppendRange(ref problem, s, start, i)
+        problem.Append("` is not a valid character")
+        return false
+    }
+    cp = v
+    return true
+}
+
+// The tokens of a module file as the native compiler reads them (ModuleParser.cpp's Lex); false and `err` (code
+// OS1001) at the first mistake.
+public function LexModule(string_view src, ref List<Token> out, ref LexError err) -> bool {
+    if (!Scan(src, ref out, ref err, true)) {
+        err.code.Append("OS1001")
+        return false
+    }
+    return true
+}

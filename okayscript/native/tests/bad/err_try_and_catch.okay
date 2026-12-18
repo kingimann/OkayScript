@@ -1,0 +1,18 @@
+module err_try_and_catch
+
+// A call takes `try` or `catch`, not both (OS2089).
+enum E {
+    Fail,
+}
+
+function Get() -> int throws E {
+    return 1
+}
+
+function Twice() -> int throws E {
+    return try Get() catch 5
+}
+
+function main() {
+    print(Twice() catch 0)
+}

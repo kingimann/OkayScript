@@ -1,0 +1,6 @@
+// await needs a task.
+async function Main() {
+    var n = 5
+    print(await n)
+}
+Main().Wait()

@@ -1,0 +1,10 @@
+module b24
+
+function f(int n) -> int {
+    while (true) {
+        if (n > 0) { break }
+    }
+}
+
+function main() {
+}

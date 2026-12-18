@@ -1,0 +1,63 @@
+module class_basic
+import okay.mem
+
+// Classes (design note 38): an object on the heap with a reference count. Copying a reference adds one, a reference
+// that ends takes one, and at zero Cleanup runs and the block is freed. Fields and methods work as for structs.
+class Counter {
+    long id
+    long hits = 10
+
+    public constructor(long i) {
+        id = i
+    }
+    public function Hit(ref this) {
+        hits += 1
+    }
+    public function Hits() -> long {
+        return hits
+    }
+    destructor() {
+        print(id * 100 + hits)
+    }
+}
+
+function HitTwice(Counter c) {
+    c.Hit()
+    c.Hit()
+}
+
+function Pick(Counter a, Counter b, bool first) -> Counter {
+    if (first) {
+        return a
+    }
+    return b
+}
+
+function Run() {
+    Counter a = Counter(1)
+    Counter b = a          // the same object: two references
+    b.Hit()
+    print(a.Hits())        // 11
+    HitTwice(a)            // the object is shared: the change shows through a
+    print(b.Hits())        // 13
+    print(a == b)          // true: the same object
+    {
+        Counter c = Counter(2)
+        print(c.Hits())    // 10
+    }                      // c ends: Cleanup prints 210
+    Counter d = Counter(3)
+    d = Counter(4)         // the old object ends: 310
+    Counter e = Pick(a, d, false)
+    print(e == d)          // true
+    print(e != a)          // true
+    a = d                  // object 1 still has b
+    print(b.Hits())        // 13
+    b = d                  // object 1 ends: 113
+    print(mem.LiveObjects())  // 1: object 4 (d, e, a and b)
+}                          // object 4 ends: 410
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

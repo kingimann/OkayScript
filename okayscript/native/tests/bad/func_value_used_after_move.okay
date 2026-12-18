@@ -1,0 +1,7 @@
+module func_value_used_after_move
+// A function value moves (it may own its captures) (section 29).
+function main() {
+    () => int f = () => 1
+    () => int g = f
+    print(f())
+}

@@ -1,0 +1,9 @@
+module class_own_this
+class Node {
+    long v
+    function Take(own this) -> long {
+        return v
+    }
+}
+function main() {
+}

@@ -1,0 +1,7 @@
+module extern_in_executable
+
+extern "C" {
+    function puts(ptr<unsigned char> s) -> int
+}
+
+function main() {}

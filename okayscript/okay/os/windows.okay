@@ -1,0 +1,984 @@
+module okay.os.layer
+import okay.os.cmdline as cmdline
+
+// The operating system layer for Windows (windows-x64), design note 8 and 28: the same public functions, with the same
+// meaning, as okay/os/linux.okay. Windows has no system calls a program may make; it is reached through kernel32.dll,
+// whose functions are declared below with `extern "C"`: in a windows-x64 program that is a kernel32 import, called
+// through OkayCodegen's System V adapter (x64/windows_pe.hpp), so this file is ordinary System V OkayScript.
+// Text: Windows takes and gives UTF-16; paths and texts are turned from and to UTF-8 here (okay.text).
+// Failures: kernel32's GetLastError codes are turned into the Linux error numbers the Linux layer gives (Errno below),
+// which okay.os and okay.fs turn into okay.os.IoError (design note 35). Files: a file is a kernel32 HANDLE (a whole
+// number that is never negative; INVALID_HANDLE_VALUE, -1, is a failure).
+// Our own code, written from Microsoft's Win32 API reference pages of the functions below (their arguments, the
+// structures WIN32_FILE_ATTRIBUTE_DATA, WIN32_FIND_DATAW, SYSTEM_INFO, STARTUPINFOW, PROCESS_INFORMATION and
+// SECURITY_ATTRIBUTES with the x64 layouts, the constants they name) and "System Error Codes".
+
+extern "C" {
+    function GetCommandLineW() -> ptr<unsigned short>
+    function GetEnvironmentStringsW() -> ptr<unsigned short>
+    function FreeEnvironmentStringsW(ptr<unsigned short> block) -> int
+    function GetEnvironmentVariableW(ptr<unsigned short> name, ptr<unsigned short> buffer, unsigned int size) -> unsigned int
+    function QueryPerformanceCounter(ptr<long> count) -> int
+    function QueryPerformanceFrequency(ptr<long> frequency) -> int
+    function GetSystemTimePreciseAsFileTime(ptr<unsigned long> time)
+    function Sleep(unsigned int ms)
+    function GetCurrentDirectoryW(unsigned int size, ptr<unsigned short> buffer) -> unsigned int
+    function SetCurrentDirectoryW(ptr<unsigned short> name) -> int
+    function GetSystemInfo(ptr<unsigned char> info)
+    function GetLastError() -> unsigned int
+    function SetLastError(unsigned int code)
+    function GetStdHandle(unsigned int which) -> unsigned long
+    function CreateFileW(ptr<unsigned short> name, unsigned int access, unsigned int share, unsigned long security, unsigned int disposition, unsigned int flags, unsigned long template) -> unsigned long
+    function ReadFile(unsigned long file, ptr<unsigned char> buffer, unsigned int count, ptr<unsigned int> done, unsigned long overlapped) -> int
+    function WriteFile(unsigned long file, ptr<unsigned char> buffer, unsigned int count, ptr<unsigned int> done, unsigned long overlapped) -> int
+    function CloseHandle(unsigned long handle) -> int
+    function GetFileAttributesExW(ptr<unsigned short> name, int level, ptr<unsigned char> data) -> int
+    function CreateDirectoryW(ptr<unsigned short> name, unsigned long security) -> int
+    function DeleteFileW(ptr<unsigned short> name) -> int
+    function RemoveDirectoryW(ptr<unsigned short> name) -> int
+    function MoveFileExW(ptr<unsigned short> from, ptr<unsigned short> to, unsigned int flags) -> int
+    function FindFirstFileW(ptr<unsigned short> pattern, ptr<unsigned char> data) -> unsigned long
+    function FindNextFileW(unsigned long find, ptr<unsigned char> data) -> int
+    function FindClose(unsigned long find) -> int
+    function CreatePipe(ptr<unsigned long> readEnd, ptr<unsigned long> writeEnd, ptr<unsigned char> security, unsigned int size) -> int
+    function SetHandleInformation(unsigned long handle, unsigned int mask, unsigned int flags) -> int
+    function CreateProcessW(ptr<unsigned short> application, ptr<unsigned short> commandLine, unsigned long processSecurity, unsigned long threadSecurity, int inherit, unsigned int flags, unsigned long environment, unsigned long folder, ptr<unsigned char> startup, ptr<unsigned char> info) -> int
+    function WaitForSingleObject(unsigned long handle, unsigned int ms) -> unsigned int
+    function GetExitCodeProcess(unsigned long process, ptr<unsigned int> code) -> int
+    function TerminateProcess(unsigned long process, unsigned int code) -> int
+    function SetEnvironmentVariableW(ptr<unsigned short> name, ptr<unsigned short> value) -> int
+    function SetFilePointerEx(unsigned long file, long distance, ptr<long> position, unsigned int method) -> int
+    function SetFileInformationByHandle(unsigned long file, int infoClass, ptr<unsigned char> info, unsigned int size) -> int
+    function FlushFileBuffers(unsigned long file) -> int
+    function LoadLibraryW(ptr<unsigned short> name) -> unsigned long
+    function GetProcAddress(unsigned long module, ptr<unsigned char> name) -> ptr<unsigned char>
+    function FreeLibrary(unsigned long module) -> int
+}
+
+// kernel32's loader, declared once here for okay.dylib and okay.window's Windows part (design note 60): load a
+// library by its UTF-16 name (0 when it fails; LastErrorCode says why), find a function or variable in it by its
+// 0-ended name (0 when none), let it go (0 when that fails).
+public unsafe function LoadLibrary(ptr<unsigned short> name) -> unsigned long {
+    return LoadLibraryW(name)
+}
+public unsafe function ProcAddress(unsigned long module, ptr<unsigned char> name) -> ptr<unsigned char> {
+    return GetProcAddress(module, name)
+}
+public unsafe function UnloadLibrary(unsigned long module) -> int {
+    return FreeLibrary(module)
+}
+
+const unsigned long kInvalidHandle = 18446744073709551615  // INVALID_HANDLE_VALUE, (HANDLE)-1
+
+// kernel32's last error as a negative Linux error number (the codes are from "System Error Codes"; one that has no
+// close Linux meaning is -5, an input/output error).
+function Errno() -> long {
+    unsigned int e = 0
+    unsafe {
+        e = GetLastError()
+    }
+    match (e) {
+        2 => return -2      // ERROR_FILE_NOT_FOUND: ENOENT
+        3 => return -2      // ERROR_PATH_NOT_FOUND
+        15 => return -2     // ERROR_INVALID_DRIVE
+        5 => return -13     // ERROR_ACCESS_DENIED: EACCES
+        6 => return -9      // ERROR_INVALID_HANDLE: EBADF
+        8 => return -12     // ERROR_NOT_ENOUGH_MEMORY: ENOMEM
+        14 => return -12    // ERROR_OUTOFMEMORY
+        17 => return -18    // ERROR_NOT_SAME_DEVICE: EXDEV
+        32 => return -16    // ERROR_SHARING_VIOLATION: EBUSY
+        33 => return -16    // ERROR_LOCK_VIOLATION
+        80 => return -17    // ERROR_FILE_EXISTS: EEXIST
+        183 => return -17   // ERROR_ALREADY_EXISTS
+        87 => return -22    // ERROR_INVALID_PARAMETER: EINVAL
+        123 => return -22   // ERROR_INVALID_NAME
+        109 => return -32   // ERROR_BROKEN_PIPE: EPIPE
+        112 => return -28   // ERROR_DISK_FULL: ENOSPC
+        145 => return -39   // ERROR_DIR_NOT_EMPTY: ENOTEMPTY
+        193 => return -8    // ERROR_BAD_EXE_FORMAT: ENOEXEC
+        206 => return -36   // ERROR_FILENAME_EXCED_RANGE: ENAMETOOLONG
+        267 => return -20   // ERROR_DIRECTORY: ENOTDIR
+        4 => return -24     // ERROR_TOO_MANY_OPEN_FILES: EMFILE
+        131 => return -22   // ERROR_NEGATIVE_SEEK: EINVAL, as lseek(2) says of a position before the start
+        _ => return -5
+    }
+}
+
+// `text` as UTF-16 with a 0 unit at the end; false when it is not UTF-8 or holds a 0 (it would be cut short there).
+// Public for okay.dylib's Windows part (design note 60); Windows only, like Units and LastErrorCode.
+public function Wide(string_view text, ref List<unsigned short> out) -> bool {
+    for (unsigned long i = 0; i < text.length; i++) {
+        if (text[i] == 0) {
+            return false
+        }
+    }
+    if (!AppendUtf16(ref out, text)) {
+        return false
+    }
+    out.Push(0 as unsigned short)
+    return true
+}
+
+public unsafe function Units(ref List<unsigned short> w) -> ptr<unsigned short> {
+    return w.items
+}
+
+// How many units before the 0 unit.
+unsafe function WideLength(ptr<unsigned short> p) -> unsigned long {
+    unsigned long n = 0
+    while (p[n] != 0) {
+        n++
+    }
+    return n
+}
+
+// ---- the process
+
+// '/' and '\' both separate folders on Windows.
+public function IsSeparator(unsigned char c) -> bool {
+    return c == 47 || c == 92
+}
+
+// The command-line arguments: GetCommandLineW split by Microsoft's rules (okay.os.cmdline.Split), [0] the program.
+public function Args() -> List<string> {
+    string line = string("")
+    unsafe {
+        ptr<unsigned short> w = GetCommandLineW()
+        line.AppendUtf16(w, WideLength(w))
+    }
+    return cmdline.Split(line.AsStr())
+}
+
+// Every "NAME=value" of the environment block (GetEnvironmentStringsW: texts each ended by a 0, the last by two),
+// without the hidden "=C:=C:\..." entries (their names start with '=').
+public function Environment() -> List<string> {
+    List<string> out = List<string>()
+    unsafe {
+        ptr<unsigned short> block = GetEnvironmentStringsW()
+        if ((block as unsigned long) == 0) {
+            return out
+        }
+        ptr<unsigned short> p = block
+        while (p[0] != 0) {
+            unsigned long n = WideLength(p)
+            if (p[0] != 61) {
+                string one = string("")
+                one.AppendUtf16(p, n)
+                out.Push(one)
+            }
+            p = p + (n + 1)  // counts u16s
+        }
+        FreeEnvironmentStringsW(block)
+    }
+    return out
+}
+
+// The value of environment variable `name` (Windows compares names without regard to case) appended to `out`;
+// false when there is none (GetEnvironmentVariableW: 0 and ERROR_ENVVAR_NOT_FOUND).
+public function Env(string_view name, ref string out) -> bool {
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(name, ref w) || name.length == 0) {
+        return false
+    }
+    List<unsigned short> value = List<unsigned short>()
+    unsigned int room = 256
+    while (true) {
+        value.Clear()
+        for i in 0..room {
+            value.Push(0 as unsigned short)
+        }
+        unsigned int n = 0
+        unsafe {
+            SetLastError(0)
+            n = GetEnvironmentVariableW(Units(ref w), Units(ref value), room)
+        }
+        if (n == 0) {
+            unsafe {
+                if (GetLastError() == 203) {
+                    return false  // ERROR_ENVVAR_NOT_FOUND (an empty value also gives 0, with no error)
+                }
+            }
+            return true
+        }
+        if (n < room) {
+            unsafe {
+                out.AppendUtf16(Units(ref value), n as unsigned long)
+            }
+            return true
+        }
+        room = n  // too small: n is the size it needs, with the 0
+    }
+    return false
+}
+
+// Can `name` be the name of a variable, and `value` its value? Not empty, no '=' in the name, no 0 byte in either
+// (the same rule as the Linux layer's).
+public function ValidVar(string_view name, string_view value) -> bool {
+    if (name.length == 0) {
+        return false
+    }
+    for (unsigned long i = 0; i < name.length; i++) {
+        if (name[i] == 61 || name[i] == 0) {
+            return false
+        }
+    }
+    for (unsigned long i = 0; i < value.length; i++) {
+        if (value[i] == 0) {
+            return false
+        }
+    }
+    return true
+}
+
+// Where "NAME=..." for `name` is in `list`, or -1. Windows compares names without regard to case; here ASCII letters
+// are compared without case and every other character exactly (Windows also folds the case of other letters).
+public function FindVar(List<string> list, string_view name) -> long {
+    for i in 0..list.Length() {
+        string_view e = list.Get(i).AsStr()
+        if (e.length > name.length && e[name.length] == 61 && SameNoCase(e[0..name.length], name)) {
+            return i as long
+        }
+    }
+    return -1
+}
+
+// ASCII a to z as A to Z.
+function Upper(unsigned int c) -> unsigned int {
+    return if (c >= 97 && c <= 122) c - 32 else c
+}
+
+// Are `a` and `b` the same text with ASCII letters compared without case?
+function SameNoCase(string_view a, string_view b) -> bool {
+    if (a.length != b.length) {
+        return false
+    }
+    for (unsigned long i = 0; i < a.length; i++) {
+        if (Upper(a[i] as unsigned int) != Upper(b[i] as unsigned int)) {
+            return false
+        }
+    }
+    return true
+}
+
+// SetEnvironmentVariableW(name, value): Windows keeps the process's environment, so Env, Environment and a program
+// started with Run (CreateProcessW with no environment of its own: a copy of ours) see the change. 0 or the error.
+public function SetEnv(string_view name, string_view value) -> long {
+    List<unsigned short> n = List<unsigned short>()
+    List<unsigned short> v = List<unsigned short>()
+    if (!ValidVar(name, value) || !Wide(name, ref n) || !Wide(value, ref v)) {
+        return -22
+    }
+    unsafe {
+        if (SetEnvironmentVariableW(Units(ref n), Units(ref v)) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// SetEnvironmentVariableW(name, NULL) removes the variable; one that is not set is not an error here (as on Linux).
+public function UnsetEnv(string_view name) -> long {
+    List<unsigned short> n = List<unsigned short>()
+    if (!ValidVar(name, "") || !Wide(name, ref n)) {
+        return -22
+    }
+    unsafe {
+        if (SetEnvironmentVariableW(Units(ref n), 0 as ptr<unsigned short>) == 0) {
+            long e = Errno()
+            return if (GetLastError() == 203) 0 else e  // ERROR_ENVVAR_NOT_FOUND
+        }
+    }
+    return 0
+}
+
+// QueryPerformanceCounter's ticks as nanoseconds (split so that ticks * 1e9 cannot overflow).
+public function MonotonicNs() -> long {
+    long count = 0
+    long frequency = 1
+    unsafe {
+        QueryPerformanceCounter(&count)
+        QueryPerformanceFrequency(&frequency)
+    }
+    long seconds = count / frequency
+    long rest = count % frequency
+    return seconds * 1000000000 + rest * 1000000000 / frequency
+}
+
+// GetSystemTimePreciseAsFileTime: 100-nanosecond steps since 1601-01-01 UTC; 1970 is 116444736000000000 of them.
+public function UnixTimeNs() -> long {
+    unsigned long t = 0
+    unsafe {
+        GetSystemTimePreciseAsFileTime(&t)
+    }
+    return (t as long - 116444736000000000) * 100
+}
+
+public function SleepMs(long ms) {
+    long left = ms
+    while (left > 0) {
+        long step = left
+        if (step > 2000000000) {
+            step = 2000000000  // below INFINITE (0xFFFFFFFF)
+        }
+        unsafe {
+            Sleep(step as unsigned int)
+        }
+        left = left - step
+    }
+}
+
+// GetSystemInfo's dwNumberOfProcessors (offset 32 of SYSTEM_INFO, 48 bytes on x64), at least 1.
+public function CpuCount() -> long {
+    unsigned long[6] info
+    unsafe {
+        GetSystemInfo(&info[0] as ptr<unsigned char>)
+        long n = (&info[4] as ptr<unsigned int>)[0] as long
+        return if (n < 1) 1 else n
+    }
+}
+
+// GetCurrentDirectoryW: the length without the 0 when it fits, else the size it needs with the 0.
+public function CurrentDir(ref string out) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    unsigned int room = 260
+    while (true) {
+        w.Clear()
+        for i in 0..room {
+            w.Push(0 as unsigned short)
+        }
+        unsigned int n = 0
+        unsafe {
+            n = GetCurrentDirectoryW(room, Units(ref w))
+        }
+        if (n == 0) {
+            return Errno()
+        }
+        if (n < room) {
+            unsafe {
+                out.AppendUtf16(Units(ref w), n as unsigned long)
+            }
+            return 0
+        }
+        room = n
+    }
+    return 0
+}
+
+// SetCurrentDirectoryW: a missing folder is ERROR_FILE_NOT_FOUND or ERROR_PATH_NOT_FOUND (-2), a file ERROR_DIRECTORY
+// (-20).
+public function SetCurrentDir(string_view path) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(path, ref w)) {
+        return -22
+    }
+    unsafe {
+        if (SetCurrentDirectoryW(Units(ref w)) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// ---- files: a file is a kernel32 HANDLE
+
+// What a path is (GetFileAttributesExW, WIN32_FILE_ATTRIBUTE_DATA: attributes at 0, the last-write FILETIME at 20, the
+// size's high and low DWORDs at 28 and 32). 0 or the error.
+function Attributes(ref List<unsigned short> w, ref long size, ref bool isDir, ref long modifiedNs) -> long {
+    unsigned int[10] data
+    unsafe {
+        if (GetFileAttributesExW(Units(ref w), 0, &data[0] as ptr<unsigned char>) == 0) {
+            return Errno()
+        }
+    }
+    isDir = (data[0] & 16) != 0  // FILE_ATTRIBUTE_DIRECTORY
+    unsigned long written = ((data[6] as unsigned long) << 32) | (data[5] as unsigned long)
+    modifiedNs = (written as long - 116444736000000000) * 100
+    size = (((data[7] as unsigned long) << 32) | (data[8] as unsigned long)) as long
+    return 0
+}
+
+public function Stat(string_view path, ref long size, ref bool isDir, ref long modifiedNs) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    return if (!Wide(path, ref w)) -22 else Attributes(ref w, ref size, ref isDir, ref modifiedNs)
+}
+
+// The handle of standard input (0), output (1) or error (2): GetStdHandle(STD_INPUT_HANDLE -10, -11, -12).
+public function StdHandle(long which) -> long {
+    unsafe {
+        return GetStdHandle((4294967286 - which) as unsigned int) as long
+    }
+}
+
+// CreateFileW: mode 0 GENERIC_READ and OPEN_EXISTING; 1 GENERIC_WRITE and CREATE_ALWAYS (made or emptied); 2
+// FILE_APPEND_DATA and OPEN_ALWAYS (every write goes to the end); 3 GENERIC_READ | GENERIC_WRITE and OPEN_ALWAYS. Others may read, write and delete it meanwhile
+// (FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE), as on Linux. A folder gives -21, as reading one does there.
+public function Open(string_view path, long mode) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(path, ref w)) {
+        return -22
+    }
+    unsigned int access = 2147483648  // GENERIC_READ
+    unsigned int disposition = 3      // OPEN_EXISTING
+    if (mode == 1) {
+        access = 1073741824  // GENERIC_WRITE
+        disposition = 2      // CREATE_ALWAYS
+    } else if (mode == 2) {
+        access = 4           // FILE_APPEND_DATA
+        disposition = 4      // OPEN_ALWAYS
+    } else if (mode == 3) {
+        access = 3221225472  // GENERIC_READ | GENERIC_WRITE
+        disposition = 4      // OPEN_ALWAYS
+    } else if (mode == 4) {
+        access = 3221225472  // GENERIC_READ | GENERIC_WRITE
+        disposition = 1      // CREATE_NEW: a new file only (ERROR_FILE_EXISTS when it is there)
+    }
+    unsigned long h = 0
+    unsafe {
+        h = CreateFileW(Units(ref w), access, 7, 0, disposition, 128, 0)  // FILE_ATTRIBUTE_NORMAL
+    }
+    if (h == kInvalidHandle) {
+        long e = Errno()
+        long size = 0
+        bool isDir = false
+        long when = 0
+        return if (e == -13 && Attributes(ref w, ref size, ref isDir, ref when) == 0 && isDir) -21 else e
+    }
+    return h as long
+}
+
+// ReadFile of at most 1 GiB (a DWORD count). The end of a pipe whose writer is gone (ERROR_BROKEN_PIPE) is the end, 0.
+public unsafe function Read(long file, ptr<unsigned char> p, unsigned long n) -> long {
+    unsigned int done = 0
+    unsigned long ask = n
+    if (ask > 1073741824) {
+        ask = 1073741824
+    }
+    if (ReadFile(file as unsigned long, p, ask as unsigned int, &done, 0) == 0) {
+        long e = Errno()
+        return if (e == -32) 0 else e
+    }
+    return done as long
+}
+
+public unsafe function Write(long file, ptr<unsigned char> p, unsigned long n) -> long {
+    unsigned int done = 0
+    unsigned long ask = n
+    if (ask > 1073741824) {
+        ask = 1073741824
+    }
+    return if (WriteFile(file as unsigned long, p, ask as unsigned int, &done, 0) == 0) Errno() else done as long
+}
+
+public function Close(long file) -> long {
+    unsafe {
+        if (CloseHandle(file as unsigned long) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// SetFilePointerEx with FILE_BEGIN (0), FILE_CURRENT (1) or FILE_END (2), the same numbers as lseek's whence: the new
+// position, or the error (ERROR_NEGATIVE_SEEK is -22).
+public function Seek(long file, long offset, long from) -> long {
+    long at = 0
+    unsafe {
+        if (SetFilePointerEx(file as unsigned long, offset, &at, from as unsigned int) == 0) {
+            return Errno()
+        }
+    }
+    return at
+}
+
+// SetFileInformationByHandle with FileEndOfFileInfo (6; FILE_END_OF_FILE_INFO is one LARGE_INTEGER, the new end):
+// the file cut or made longer (the new bytes read as zero bytes), the position kept, as Linux's ftruncate. 0 or the
+// error (ERROR_ACCESS_DENIED, -13, for a handle not open to write).
+public function Truncate(long file, long size) -> long {
+    long end = size
+    unsafe {
+        if (SetFileInformationByHandle(file as unsigned long, 6, &end as ptr<unsigned char>, 8) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// FlushFileBuffers: the file's changed bytes and size written to the disk, as Linux's fsync. 0 or the error.
+public function Sync(long file) -> long {
+    unsafe {
+        if (FlushFileBuffers(file as unsigned long) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// Windows has no pread for a handle opened without FILE_FLAG_OVERLAPPED that leaves the position alone (ReadFile with
+// an OVERLAPPED offset moves it), so: the position kept, SetFilePointerEx to `offset`, ReadFile, the position put
+// back. Another thread that moves the same File's position meanwhile is not kept apart (Linux's pread is one call).
+public unsafe function ReadAt(long file, ptr<unsigned char> p, unsigned long n, unsigned long offset) -> long {
+    long was = Seek(file, 0, 1)
+    if (was < 0) {
+        return was
+    }
+    long r = Seek(file, offset as long, 0)
+    if (r < 0) {
+        return r
+    }
+    long got = Read(file, p, n)
+    Seek(file, was, 0)
+    return got
+}
+
+// WriteFile at `offset` the same way, the position put back after.
+public unsafe function WriteAt(long file, ptr<unsigned char> p, unsigned long n, unsigned long offset) -> long {
+    long was = Seek(file, 0, 1)
+    if (was < 0) {
+        return was
+    }
+    long r = Seek(file, offset as long, 0)
+    if (r < 0) {
+        return r
+    }
+    long done = Write(file, p, n)
+    Seek(file, was, 0)
+    return done
+}
+
+// CreateDirectoryW; ERROR_ALREADY_EXISTS is -17, a missing parent (ERROR_PATH_NOT_FOUND) -2.
+public function MakeDir(string_view path) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(path, ref w)) {
+        return -22
+    }
+    unsafe {
+        if (CreateDirectoryW(Units(ref w), 0) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// RemoveDirectoryW for a folder (ERROR_DIR_NOT_EMPTY is -39), DeleteFileW for a file.
+public function Remove(string_view path) -> long {
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(path, ref w)) {
+        return -22
+    }
+    long size = 0
+    bool isDir = false
+    long when = 0
+    long r = Attributes(ref w, ref size, ref isDir, ref when)
+    if (r < 0) {
+        return r
+    }
+    unsafe {
+        int ok = 0
+        if (isDir) {
+            ok = RemoveDirectoryW(Units(ref w))
+        } else {
+            ok = DeleteFileW(Units(ref w))
+        }
+        if (ok == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// MoveFileExW with MOVEFILE_REPLACE_EXISTING (1): a file already called `to` is replaced, as rename(2) does.
+public function Rename(string_view from, string_view to) -> long {
+    List<unsigned short> a = List<unsigned short>()
+    List<unsigned short> b = List<unsigned short>()
+    if (!Wide(from, ref a) || !Wide(to, ref b)) {
+        return -22
+    }
+    unsafe {
+        if (MoveFileExW(Units(ref a), Units(ref b), 1) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// FindFirstFileW("path\*") and FindNextFileW: WIN32_FIND_DATAW (592 bytes) holds the name at byte 44 (260 units).
+// A path that is a file gives ERROR_DIRECTORY (-20); a folder with nothing in it (a drive's root) ERROR_FILE_NOT_FOUND
+// at once, which is an empty list.
+public function ListDir(string_view path, ref List<string> names) -> long {
+    string pattern = string(path)
+    if (path.length > 0 && !IsSeparator(path[path.length - 1])) {
+        pattern.PushByte(92)
+    }
+    pattern.PushByte(42)  // '*'
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(pattern.AsStr(), ref w)) {
+        return -22
+    }
+    unsigned long[74] data
+    unsafe {
+        ptr<unsigned char> d = &data[0] as ptr<unsigned char>
+        unsigned long find = FindFirstFileW(Units(ref w), d)
+        if (find == kInvalidHandle) {
+            long e = Errno()
+            if (e == -2) {
+                // no match: an empty folder, or no folder at all (then the path itself is missing)
+                long size = 0
+                bool isDir = false
+                long when = 0
+                List<unsigned short> p = List<unsigned short>()
+                if (path.length > 0 && Wide(path, ref p) && Attributes(ref p, ref size, ref isDir, ref when) == 0) {
+                    return if (isDir) 0 else -20
+                }
+            }
+            return e
+        }
+        while (true) {
+            ptr<unsigned short> name = (d + 44) as ptr<unsigned short>
+            unsigned long n = WideLength(name)
+            bool dot = name[0] == 46 && (n == 1 || (n == 2 && name[1] == 46))
+            if (!dot) {
+                string one = string("")
+                one.AppendUtf16(name, n)
+                names.Push(one)
+            }
+            if (FindNextFileW(find, d) == 0) {
+                break  // ERROR_NO_MORE_FILES
+            }
+        }
+        FindClose(find)
+    }
+    return 0
+}
+
+// ---- processes
+
+// Run `program` with `args` (CreateProcessW with no application name and the command line okay.os.cmdline.Join writes,
+// so Windows finds the program as it documents: this program's folder, the current folder, the system folders, PATH,
+// with ".exe" added when there is no extension), then wait (WaitForSingleObject, INFINITE) and take its exit code
+// (GetExitCodeProcess). Its standard handles are ours (STARTF_USESTDHANDLES, inherited), except standard output with
+// `capture`: the write end of a pipe (CreatePipe with an inheritable SECURITY_ATTRIBUTES; our read end is made not
+// inheritable with SetHandleInformation), read here until the child's end closes (ERROR_BROKEN_PIPE).
+// With a `folder` that is not "", the program starts in that folder (CreateProcessW's lpCurrentDirectory).
+public function Run(string_view program, List<string> args, string_view folder, bool capture, ref string output) -> long {
+    string line = cmdline.Join(program, args)
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(line.AsStr(), ref w)) {
+        return -22
+    }
+    List<unsigned short> dir = List<unsigned short>()
+    if (folder.length > 0 && !Wide(folder, ref dir)) {
+        return -22
+    }
+    unsigned long[3] security                  // SECURITY_ATTRIBUTES: nLength 24, no descriptor, bInheritHandle TRUE
+    security[0] = 24
+    security[2] = 1
+    unsigned long[13] startup                  // STARTUPINFOW, 104 bytes
+    startup[0] = 104                 // cb
+    startup[7] = 256 << 32           // dwFlags (offset 60): STARTF_USESTDHANDLES
+    unsigned long[3] info                      // PROCESS_INFORMATION: hProcess, hThread, the ids
+    unsigned long readEnd = 0
+    unsigned long writeEnd = 0
+    unsafe {
+        startup[10] = GetStdHandle(4294967286)  // STD_INPUT_HANDLE (-10)
+        startup[11] = GetStdHandle(4294967285)  // STD_OUTPUT_HANDLE (-11)
+        startup[12] = GetStdHandle(4294967284)  // STD_ERROR_HANDLE (-12)
+        for (unsigned long k = 10; k < 13; k++) {
+            SetHandleInformation(startup[k], 1, 1)  // HANDLE_FLAG_INHERIT: the child gets them (fails harmlessly for none)
+        }
+        if (capture) {
+            if (CreatePipe(&readEnd, &writeEnd, &security[0] as ptr<unsigned char>, 0) == 0) {
+                return Errno()
+            }
+            SetHandleInformation(readEnd, 1, 0)
+            startup[11] = writeEnd
+        }
+        unsigned long where = 0
+        if (folder.length > 0) {
+            where = Units(ref dir) as unsigned long
+        }
+        int ok = CreateProcessW(0 as ptr<unsigned short>, Units(ref w), 0, 0, 1, 0, 0, where, &startup[0] as ptr<unsigned char>, &info[0] as ptr<unsigned char>)
+        long e = 0
+        if (ok == 0) {
+            e = Errno()
+        }
+        if (capture) {
+            CloseHandle(writeEnd)  // only the child holds the write end now: its end is our end of input
+        }
+        if (ok == 0) {
+            if (capture) {
+                CloseHandle(readEnd)
+            }
+            return e
+        }
+        if (capture) {
+            unsigned char[4096] buffer
+            while (true) {
+                long n = Read(readEnd as long, &buffer[0], 4096)
+                if (n <= 0) {
+                    break
+                }
+                output.AppendBytes(&buffer[0], n as unsigned long)
+            }
+            CloseHandle(readEnd)
+        }
+        WaitForSingleObject(info[0], 4294967295)  // INFINITE
+        unsigned int code = 0
+        GetExitCodeProcess(info[0], &code)
+        CloseHandle(info[1])
+        CloseHandle(info[0])
+        return code as long
+    }
+    return 0
+}
+
+// kernel32's last error code as it is ("System Error Codes"), for okay.dylib (design note 60), whose errors are not
+// Linux error numbers.
+public function LastErrorCode() -> unsigned int {
+    unsafe {
+        return GetLastError()
+    }
+}
+
+// ---- programs that run beside this one (okay.process, design note 73.7): the same public functions as the Linux
+// file. `ids`: [0] the process id, [1] the process handle (what waits and TerminateProcess take), [2] the write end of
+// its standard input, [3] the read end of its standard output, [4] of its standard error (-1 for each one not piped).
+// Written from Microsoft's pages of CreatePipe, SetHandleInformation, CreateProcessW (STARTUPINFOW,
+// PROCESS_INFORMATION), WaitForSingleObject, GetExitCodeProcess and TerminateProcess.
+
+// Start `program` with `args` (CreateProcessW, as Run) and do not wait. `pipes`: 1 standard input, 2 output, 4 error
+// through anonymous pipes (CreatePipe with an inheritable SECURITY_ATTRIBUTES; this program's ends are made not
+// inheritable), the others this program's own handles. `folder`: its current folder (lpCurrentDirectory; "": this
+// program's). `ownEnv`: its environment is exactly `env` ("NAME=value" texts), handed to CreateProcessW as a UTF-16
+// block (CREATE_UNICODE_ENVIRONMENT) sorted by name as Windows requires (EnvironmentBlock); else a copy of this
+// program's. 0 or the error.
+public unsafe function Spawn(string_view program, List<string> args, long pipes, string_view folder, bool ownEnv,
+                             List<string> env, ptr<long> ids) -> long {
+    for (unsigned long k = 0; k < 5; k++) {
+        ids[k] = -1
+    }
+    string line = cmdline.Join(program, args)
+    List<unsigned short> w = List<unsigned short>()
+    if (!Wide(line.AsStr(), ref w)) {
+        return -22
+    }
+    List<unsigned short> dir = List<unsigned short>()
+    if (folder.length > 0 && !Wide(folder, ref dir)) {
+        return -22
+    }
+    List<unsigned short> block = List<unsigned short>()
+    if (ownEnv && !EnvironmentBlock(env, ref block)) {
+        return -22
+    }
+    unsigned long[3] security                  // SECURITY_ATTRIBUTES: nLength 24, no descriptor, bInheritHandle TRUE
+    security[0] = 24
+    security[2] = 1
+    unsigned long[13] startup                  // STARTUPINFOW, 104 bytes
+    startup[0] = 104
+    startup[7] = 256 << 32                     // dwFlags (offset 60): STARTF_USESTDHANDLES
+    unsigned long[3] info                      // PROCESS_INFORMATION: hProcess, hThread, the ids
+    unsigned long[3] mine                      // this program's end of each pipe (0: none)
+    unsigned long[3] theirs                    // the child's end
+    for (unsigned long k = 0; k < 3; k++) {
+        mine[k] = 0
+        theirs[k] = 0
+        startup[10 + k] = GetStdHandle((4294967286 - k) as unsigned int)  // STD_INPUT_HANDLE (-10), -11, -12
+    }
+    for (unsigned long k = 0; k < 3; k++) {
+        if ((pipes & (1 << k) as long) == 0) {
+            SetHandleInformation(startup[10 + k], 1, 1)  // HANDLE_FLAG_INHERIT (fails harmlessly for none)
+            continue
+        }
+        unsigned long readEnd = 0
+        unsigned long writeEnd = 0
+        if (CreatePipe(&readEnd, &writeEnd, &security[0] as ptr<unsigned char>, 0) == 0) {
+            long e = Errno()
+            CloseBoth(&mine[0], &theirs[0])
+            return e
+        }
+        if (k == 0) {
+            mine[0] = writeEnd
+            theirs[0] = readEnd
+        } else {
+            mine[k] = readEnd
+            theirs[k] = writeEnd
+        }
+        SetHandleInformation(mine[k], 1, 0)
+        startup[10 + k] = theirs[k]
+    }
+    unsigned long where = if (folder.length > 0) Units(ref dir) as unsigned long else 0
+    unsigned long envAt = if (ownEnv) Units(ref block) as unsigned long else 0
+    unsigned int flags = if (ownEnv) 1024 else 0  // CREATE_UNICODE_ENVIRONMENT (0x400): the block is UTF-16
+    int ok = CreateProcessW(0 as ptr<unsigned short>, Units(ref w), 0, 0, 1, flags, envAt, where, &startup[0] as ptr<unsigned char>, &info[0] as ptr<unsigned char>)
+    long e = 0
+    if (ok == 0) {
+        e = Errno()
+    }
+    for (unsigned long k = 0; k < 3; k++) {
+        if (theirs[k] != 0) {
+            CloseHandle(theirs[k])  // only the child holds its ends now
+            theirs[k] = 0
+        }
+    }
+    if (ok == 0) {
+        CloseBoth(&mine[0], &theirs[0])
+        return e
+    }
+    CloseHandle(info[1])  // the thread handle is not needed
+    ids[0] = (info[2] & 4294967295) as long
+    ids[1] = info[0] as long
+    for (unsigned long k = 0; k < 3; k++) {
+        ids[2 + k] = if (mine[k] != 0) mine[k] as long else -1
+    }
+    return 0
+}
+
+// `env` ("NAME=value" texts) as CreateProcessW's environment block: each text in UTF-16 ended by a 0 unit, one more 0
+// unit after the last (two 0 units for no variables), sorted by name as Microsoft's "Changing Environment Variables"
+// page requires (by name, without regard to case, in Unicode order: here by UTF-16 unit with ASCII letters as capitals).
+// False when a text is not UTF-8 or holds a 0.
+function EnvironmentBlock(List<string> env, ref List<unsigned short> block) -> bool {
+    List<List<unsigned short>> texts = List<List<unsigned short>>()
+    for i in 0..env.Length() {
+        List<unsigned short> one = List<unsigned short>()
+        if (!Wide(env.Get(i).AsStr(), ref one)) {
+            return false
+        }
+        texts.Push(one)  // with its 0 unit
+    }
+    texts.SortBy((a, b) => NameBefore(a, b))
+    for i in 0..texts.Length() {
+        foreach (u in texts.Get(i)) {
+            block.Push(u)
+        }
+    }
+    if (texts.Length() == 0) {
+        block.Push(0 as unsigned short)
+    }
+    block.Push(0 as unsigned short)
+    return true
+}
+
+// Does the name of "NAME=value" `a` (UTF-16, 0-ended) sort before the name of `b`? The name ends at its '=' (61) or 0.
+function NameBefore(List<unsigned short> a, List<unsigned short> b) -> bool {
+    unsigned long i = 0
+    while (true) {
+        unsigned int x = if (i < a.Length() && a.Get(i) != 61) Upper(a.Get(i) as unsigned int) else 0
+        unsigned int y = if (i < b.Length() && b.Get(i) != 61) Upper(b.Get(i) as unsigned int) else 0
+        if (x != y) {
+            return x < y
+        }
+        if (x == 0) {
+            return false
+        }
+        i++
+    }
+    return false
+}
+
+unsafe function CloseBoth(ptr<unsigned long> mine, ptr<unsigned long> theirs) {
+    for (unsigned long k = 0; k < 3; k++) {
+        if (mine[k] != 0) {
+            CloseHandle(mine[k])
+        }
+        if (theirs[k] != 0) {
+            CloseHandle(theirs[k])
+        }
+    }
+}
+
+// Has the program ended (WaitForSingleObject with 0 ms)? 1 and its exit code in `code` (GetExitCodeProcess), 0 while
+// it runs, or the error.
+public function ChildTryEnd(long pid, long waitable, ref long code) -> long {  // allow(OS3002): the shape is fixed
+    unsafe {
+        unsigned int r = WaitForSingleObject(waitable as unsigned long, 0)
+        if (r == 258) {  // WAIT_TIMEOUT
+            return 0
+        }
+        if (r != 0) {
+            return Errno()
+        }
+        unsigned int c = 0
+        if (GetExitCodeProcess(waitable as unsigned long, &c) == 0) {
+            return Errno()
+        }
+        code = c as long
+    }
+    return 1
+}
+
+// Wait at most `ms` milliseconds (less than 0: INFINITE) for the program to end: 1 when it has, 0 when the time ran out.
+public function ChildWaitEnd(long waitable, long ms, long slept) -> long {  // allow(OS3002): the shape is fixed
+    unsafe {
+        unsigned int r = WaitForSingleObject(waitable as unsigned long, if (ms < 0) 4294967295 else ms as unsigned int)
+        if (r == 258) {
+            return 0
+        }
+        return if (r == 0) 1 else Errno()
+    }
+    return 0
+}
+
+// End the program now: TerminateProcess with exit code 137, the code a program ended this way has on Linux (128 +
+// SIGKILL), so a program reads the same code on every system. 0 or the error.
+public function ChildKill(long pid, long waitable) -> long {  // allow(OS3002): the shape is fixed
+    unsafe {
+        if (TerminateProcess(waitable as unsigned long, 137) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// Ask the program to stop. Windows has no SIGTERM for a console program (a Ctrl+Break event reaches only a program
+// started in a process group of its own, and a program with no console gets none), so this ends it at once, as
+// ChildKill does, with exit code 143: the code a program that does not catch SIGTERM ends with on Linux, so a program
+// reads the same code on every system. The program cannot clean up first. 0 or the error.
+public function ChildStop(long pid, long waitable) -> long {  // allow(OS3002): the shape is fixed
+    unsafe {
+        if (TerminateProcess(waitable as unsigned long, 143) == 0) {
+            return Errno()
+        }
+    }
+    return 0
+}
+
+// Give back the process handle.
+public function ChildRelease(long waitable) {
+    if (waitable >= 0) {
+        unsafe {
+            CloseHandle(waitable as unsigned long)
+        }
+    }
+}
+
+// The folder for temporary files, in the order Microsoft's GetTempPath2W page gives: the TMP variable, TEMP,
+// USERPROFILE, then the Windows folder (SystemRoot, else C:\Windows); without the separator at the end.
+public function TempFolder(ref string out) {
+    foreach (name in ["TMP", "TEMP", "USERPROFILE", "SystemRoot"]) {
+        string v = string("")
+        if (Env(name, ref v) && v.Length() > 0) {
+            while (v.Length() > 3 && IsSeparator(v.AsStr()[v.Length() - 1])) {
+                v = string(v.AsStr()[0..v.Length() - 1])
+            }
+            out = v
+            return
+        }
+    }
+    out = string("C:\\Windows")
+}
+
+// ---- signals (okay.os.WatchSignals, 2026-12-12): not supported on Windows yet. Windows has no signals to block and
+// read; its console events (Ctrl+C, closing the window, log-off, shut-down) come to a handler that
+// SetConsoleCtrlHandler registers, which Windows calls on a new thread of its own, and the language cannot give
+// kernel32 such a callback yet. So every call gives -95 (EOPNOTSUPP: okay.os's IoError.NotSupported).
+public function SignalWatchOpen(unsigned long set) -> long {
+    return -95
+}
+public function SignalWatchWait(long handle, long ms) -> long {
+    return -95
+}
+public function SignalWatchClose(long handle) {
+}
+public function SendSignal(long pid, long number) -> long {
+    return -95
+}

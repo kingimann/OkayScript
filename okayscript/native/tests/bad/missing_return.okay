@@ -1,0 +1,9 @@
+module noreturn
+
+function f(int a) -> int {
+    if (a > 0) {
+        return 1
+    }
+}
+
+function main() { print(f(1)) }

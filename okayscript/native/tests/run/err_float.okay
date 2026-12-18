@@ -1,0 +1,51 @@
+module err_float
+
+// Float results of functions that throw (design note 35): a float or double result comes back through memory (the error
+// takes the second integer register, which has no float partner), the same on every target.
+
+enum MathError {
+    Domain(int code),
+}
+
+function Root(double x) -> double throws MathError {
+    if (x < 0.0) {
+        throw MathError.Domain(1)
+    }
+    double r = x
+    for i in 0..40 {
+        r = 0.5 * (r + x / r)
+    }
+    return r
+}
+
+function Inverse(float x) -> float throws MathError {
+    if (x == 0.0) {
+        throw MathError.Domain(2)
+    }
+    return 1.0 / x
+}
+
+function Hyp(double a, double b) -> double throws MathError {
+    return try Root(a * a + b * b)
+}
+
+function main() {
+    print(Root(2.0) catch -1.0)
+    print(Root(-2.0) catch -1.0)
+    print(Hyp(3.0, 4.0) catch 0.0)
+    print(Inverse(4.0) catch 0.0)
+    print(Inverse(0.0) catch 0.0)
+    double sum = 0.0
+    for (int i = -3; i <= 3; i++) {
+        sum = sum + (Root(i as double * 4.0 + 1.0) catch 100.0)
+    }
+    print(sum)  // 3 times 100, then the roots of 1, 5, 9 and 13
+    try {
+        float v = try Inverse(0.0)
+        print(v)
+    } catch (MathError e) {
+        match (e) {
+            Domain(c) => print(c)
+        }
+    }
+}

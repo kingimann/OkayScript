@@ -1,0 +1,7 @@
+module voidvalue
+
+function f() {
+    return 5
+}
+
+function main() { f() }

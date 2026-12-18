@@ -1,0 +1,83 @@
+module shapes
+
+import okay.math
+
+struct Point {
+    public int x
+    public int y
+
+    public function Sum() -> int {
+        return x + y
+    }
+}
+
+enum Shape {
+    Dot,
+    Box(int w, int h)
+}
+
+const int LIMIT = 40
+
+function area(Shape s) -> int {
+    match (s) {
+        Dot => { return 0 }
+        Box(w, h) => { return w * h }
+    }
+}
+
+function main() {
+    Point p = Point { x = 3, y = 4 }
+    int total = p.Sum() + LIMIT
+    var b = Shape.Box(2, 5)
+    print(total + area(b))
+    print(math.PI)
+    unsigned char small = 7
+    string_view label = "ok"
+    print(small)
+    print(label)
+}
+
+class Node {
+    public int depth
+    weak Node up
+    constructor(int d) { depth = d }
+    destructor() { }
+}
+
+function climb(Node n) -> int {
+    Node m = n
+    return m.depth
+}
+
+// design note 75: completion offers only what this code may use (raw and Hidden are private to Gauge)
+struct Gauge {
+    long raw = 5
+    public long Level { get { return raw * 2 } }
+    function Hidden() -> long { return raw }
+}
+
+function gauge() -> long {
+    Gauge g = Gauge()
+    return g.Level
+}
+
+// design note 122: a `const` type parameter
+struct Ring<T, const unsigned long N> {
+    public T[N] slots
+}
+
+function ring() -> long {
+    Ring<long, 4> rr = Ring<long, 4>()
+    return rr.slots[0]
+}
+
+// design note 123: a `bool` parameter with a default; hover on the copy shows its padding
+struct Pair<T, const int N, const bool On = true> {
+    public bool on
+    public T[N] items
+}
+
+function pair() -> int {
+    Pair<int, 3> pp = Pair<int, 3>()
+    return pp.items[0]
+}

@@ -1,0 +1,17 @@
+module str_length_index
+
+function main() {
+    string_view s = "héllo"
+    print(s.length)
+    print(s.Length())
+    print(s[0])
+    print(s[1])
+    print(s[2])
+    print(s[3])
+    string_view e = ""
+    print(e.length)
+    unsigned long i = 5
+    print(s[i])
+    unsigned char first = s[0]
+    print(first + 1)
+}

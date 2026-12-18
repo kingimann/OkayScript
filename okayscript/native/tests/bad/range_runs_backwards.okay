@@ -1,0 +1,6 @@
+module b22
+
+function main() {
+    int[4] a
+    int[] s = a[3..1]
+}

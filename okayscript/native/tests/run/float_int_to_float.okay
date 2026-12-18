@@ -1,0 +1,24 @@
+module float_int_to_float
+
+function main() {
+    int n = -7
+    print(n as double)
+    unsigned char b = 200
+    print(b as float)
+    unsigned long big = 18446744073709551615
+    print(big as double)
+    unsigned long two63 = 9223372036854775808
+    print(two63 as double)
+    long odd = 9007199254740993
+    print(odd as double)
+    unsigned int u = 4294967295
+    print(u as float)
+    int m = 16777217
+    print(m as float)
+    print(5 as double)
+    print((n * 2) as float)
+    unsigned long small = 12345
+    print(small as double)
+    long minus = -9223372036854775807
+    print(minus as double)
+}

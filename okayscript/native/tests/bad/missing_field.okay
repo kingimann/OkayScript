@@ -1,0 +1,7 @@
+module missingfield
+
+struct Vec2 { public int x; int y }
+
+function main() {
+    var v = Vec2 { x = 1 }
+}

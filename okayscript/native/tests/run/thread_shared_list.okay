@@ -1,0 +1,25 @@
+module thread_shared_list
+import okay.thread
+import okay.sync
+
+// One List read by four threads at once through Shared (read-only): each sums a quarter.
+function SumPart(own sync.Shared<List<long>> data, unsigned long first, unsigned long end) -> long {
+    long s = 0
+    for (unsigned long i = first; i < end; i++) {
+        s += data.Get().Get(i)
+    }
+    return s
+}
+
+function main() {
+    List<long> l = List<long>()
+    for (long i = 0; i < 100000; i++) {
+        l.Push(i * 3)
+    }
+    var data = sync.Shared<List<long>>(l)
+    var a = spawn SumPart(data.Clone(), 0, 25000)
+    var b = spawn SumPart(data.Clone(), 25000, 50000)
+    var c = spawn SumPart(data.Clone(), 50000, 75000)
+    var d = spawn SumPart(data.Clone(), 75000, 100000)
+    print(a.Join() + b.Join() + c.Join() + d.Join())
+}

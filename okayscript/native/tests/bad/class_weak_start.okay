@@ -1,0 +1,7 @@
+module class_weak_start
+class Node {
+    long v
+    weak Node parent = Node()
+}
+function main() {
+}

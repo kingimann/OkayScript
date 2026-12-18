@@ -1,0 +1,9 @@
+module m
+
+const LIMIT = 3
+
+function Inc(ref int n) { n++ }
+
+function main() {
+    Inc(ref LIMIT)
+}

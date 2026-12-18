@@ -1,0 +1,7 @@
+module default_too_few
+function Add(int a, int b = 2, int c = 3) -> int {
+    return a + b + c
+}
+function main() {
+    print(Add())
+}

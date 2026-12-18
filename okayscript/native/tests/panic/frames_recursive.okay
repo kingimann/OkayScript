@@ -1,0 +1,13 @@
+module pf2
+
+function down(unsigned long n) -> unsigned long {
+    unsigned long zero = n - n
+    if (n == 0) {
+        return 1 / zero
+    }
+    return down(n - 1) + 1
+}
+
+function main() {
+    print(down(3))
+}

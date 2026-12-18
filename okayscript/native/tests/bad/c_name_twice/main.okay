@@ -1,0 +1,6 @@
+module main
+import lib
+
+export "C" function okay_value() -> int { return 1 }
+
+function main() { print(lib.Other()) }

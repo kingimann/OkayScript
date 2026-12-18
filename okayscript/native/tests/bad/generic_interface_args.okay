@@ -1,0 +1,7 @@
+module generic_interface_args
+// A generic interface is named with its type arguments.
+interface Source<T> {
+    function Next(ref this, ref T out) -> bool
+}
+function Use(Source s) {}
+function main() {}

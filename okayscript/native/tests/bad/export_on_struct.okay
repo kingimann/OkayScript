@@ -1,0 +1,5 @@
+module export_on_struct
+
+export "C" struct Point { int x; int y }
+
+function main() {}

@@ -1,0 +1,9 @@
+module global_needs_cleanup
+
+// A module variable never ends, so it cannot hold a value that needs cleanup.
+
+List<int> all
+
+function main() {
+    print(0)
+}

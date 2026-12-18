@@ -1,0 +1,12 @@
+module ref_result_local
+
+// A `ref` result must point into a parameter: a local is gone when the function returns.
+
+function Bad() -> ref int {
+    int x = 5
+    return x
+}
+
+function main() {
+    print(Bad())
+}

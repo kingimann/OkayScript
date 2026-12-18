@@ -1,0 +1,17 @@
+module strs
+
+function show(string_view s) {
+    print(s)
+    print(s.Length())
+}
+
+function main() {
+    string_view s = "hello"
+    print(s.Length())
+    print(s)
+    show("two words")
+    print("")
+    string_view e = ""
+    print(e.Length())
+    print("tab\there \"quoted\"")
+}

@@ -1,0 +1,22 @@
+module err_try_in_lambda
+
+// A lambda cannot throw (a function value carries no error): `try` in one needs its own `try` block (OS2091).
+enum E {
+    Fail,
+}
+
+function Get(int v) -> int throws E {
+    return v
+}
+
+function Apply((int) => int f) -> int {
+    return f(3)
+}
+
+function Outer() -> int throws E {
+    return Apply((int v) => try Get(v))
+}
+
+function main() {
+    print(Outer() catch 0)
+}

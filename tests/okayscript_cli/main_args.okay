@@ -1,0 +1,8 @@
+// main() runs the program; its parameter is the list of command-line arguments. A file with `function main()` has no
+// statements at its top level (OS2110, as natively; design note 242).
+function main(argv) {
+    print("args:", argv.Count)
+    var total = 0
+    foreach (var a in argv) total += num(a)
+    print("sum of", argv, "=", total)
+}

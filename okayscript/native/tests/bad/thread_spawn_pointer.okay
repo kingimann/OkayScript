@@ -1,0 +1,16 @@
+module thread_spawn_pointer
+import okay.thread
+
+function Read(ptr<long> p) -> long {
+    unsafe {
+        return *p
+    }
+}
+
+function main() {
+    long x = 5
+    unsafe {
+        var h = spawn Read(&x)
+        print(h.Join())
+    }
+}

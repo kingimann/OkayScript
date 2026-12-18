@@ -1,0 +1,35 @@
+module thread_many_threads
+import okay.thread
+import okay.mem
+
+// 64 threads, each returning its own value; then 200 more started and joined one by one (blocks and stacks given back).
+function Triangle(long n) -> long {
+    long s = 0
+    for (long i = 1; i <= n; i++) {
+        s += i
+    }
+    return s
+}
+
+function First() -> long {
+    List<thread.Handle<long>> hs = List<thread.Handle<long>>()
+    for (long i = 0; i < 64; i++) {
+        hs.Push(spawn Triangle(i))
+    }
+    long total = 0
+    while (hs.Length() > 0) {
+        total += hs.Pop().Join()
+    }
+    return total
+}
+
+function main() {
+    print(First())
+    long more = 0
+    for (long i = 0; i < 200; i++) {
+        var h = spawn Triangle(10)
+        more += h.Join()
+    }
+    print(more)
+    print(mem.LiveBlocks())
+}

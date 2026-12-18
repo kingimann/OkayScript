@@ -1,0 +1,7 @@
+module m
+
+function Zero<T>() -> T { return T() }
+
+function main() {
+    print(Zero())
+}

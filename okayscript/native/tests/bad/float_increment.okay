@@ -1,0 +1,6 @@
+module b7
+
+function main() {
+    double x = 1.5
+    x++
+}

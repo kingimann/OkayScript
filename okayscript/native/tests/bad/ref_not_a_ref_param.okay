@@ -1,0 +1,8 @@
+module m
+
+function Show(int n) { print(n) }
+
+function main() {
+    int a = 1
+    Show(ref a)
+}

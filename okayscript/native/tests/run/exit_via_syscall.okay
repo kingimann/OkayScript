@@ -1,0 +1,13 @@
+module exitsys
+import okay.arch.linux_x64 as sys
+
+function finish(long code) {
+    unsafe { sys.Syscall1(sys.EXIT, code) }
+}
+
+function main() -> int {
+    print("before")
+    finish(3)
+    print("after")
+    return 0
+}

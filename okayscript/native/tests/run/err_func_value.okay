@@ -1,0 +1,76 @@
+module err_func_value
+
+
+// Function values and lambdas that throw (design note 50): `(T) => R throws E` is a function type whose calls can
+// fail; a throwing function is such a value, and a lambda throws where such a type is wanted.
+enum ParseError {
+    Empty,
+    Bad(int at),
+}
+
+function Digit(string_view s) -> long throws ParseError {
+    if (s.length == 0) {
+        throw ParseError.Empty
+    }
+    long c = s[0] as long
+    if (c < 48 || c > 57) {
+        throw ParseError.Bad(0)
+    }
+    return c - 48
+}
+
+function ApplyAll(List<string_view> items, (string_view) => long throws ParseError f) -> long throws ParseError {
+    long total = 0
+    foreach (item in items) {
+        total += try f(item)
+    }
+    return total
+}
+
+function Half(long v, (long) => double throws ParseError g) -> double {
+    return g(v) catch -1.0                    // a float result through a throwing value
+}
+
+function main() {
+    (string_view) => long throws ParseError d = Digit  // a named function as a value
+    print(d("7") catch -1)                    // 7
+    print(d("x") catch -1)                    // -1
+    print(d("") catch -2)                     // -2
+    List<string_view> good = List<string_view>()
+    good.Push("1")
+    good.Push("2")
+    good.Push("3")
+    print(ApplyAll(good, Digit) catch -1)     // 6
+    long bias = 10
+    (string_view) => long throws ParseError plus = (string_view s) => {
+        long v = try Digit(s)                  // the lambda passes the error on
+        if (v == 9) {
+            throw ParseError.Bad(9)
+        }
+        return v + bias
+    }
+    print(ApplyAll(good, plus) catch -1)      // 36
+    List<string_view> bad = List<string_view>()
+    bad.Push("4")
+    bad.Push("9")
+    try {
+        print(try ApplyAll(bad, plus))
+    } catch (ParseError e) {
+        match (e) {
+            Empty => print("empty")
+            Bad(at) => print(at)              // 9
+        }
+    }
+    print(Half(5, (long v) => {
+        if (v < 0) {
+            throw ParseError.Empty
+        }
+        return v as double / 2.0
+    }))                                       // 2.5
+    print(Half(-1, (long v) => {
+        if (v < 0) {
+            throw ParseError.Empty
+        }
+        return v as double / 2.0
+    }))                                       // -1.0
+}

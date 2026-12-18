@@ -1,0 +1,18 @@
+module str_compare
+
+function main() {
+    string_view a = "apple"
+    string_view b = "apple"
+    string_view c = "apply"
+    print(a == b)
+    print(a == c)
+    print(a != c)
+    print(a != b)
+    print("" == "")
+    print(a == "app")
+    print(a[0..3] == "app")
+    print("héllo" == "héllo")
+    print(a == c[0..4])
+    string_view e = "x"[0..0]
+    print(e == "")
+}

@@ -1,0 +1,6 @@
+module thread_threadlocal_string
+
+threadlocal string name = string("x")
+
+function main() {
+}

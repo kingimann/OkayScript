@@ -1,0 +1,5 @@
+module a
+
+public function one() -> int {
+    return 1
+}

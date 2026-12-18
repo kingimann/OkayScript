@@ -1,0 +1,24 @@
+module mutual
+
+function isEven(unsigned int n) -> bool {
+    if (n == 0) { return true }
+    return isOdd(n - 1)
+}
+
+function isOdd(unsigned int n) -> bool {
+    if (n == 0) { return false }
+    return isEven(n - 1)
+}
+
+function gcd(long a, long b) -> long {
+    if (b == 0) { return a }
+    return gcd(b, a % b)
+}
+
+function main() {
+    print(isEven(10))
+    print(isOdd(7))
+    print(isEven(7))
+    print(gcd(1071, 462))
+    print(gcd(17, 5))
+}

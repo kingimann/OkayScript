@@ -1,0 +1,7 @@
+module extern_not_c
+
+extern "Rust" {
+    function puts(ptr<unsigned char> s) -> int
+}
+
+function main() {}

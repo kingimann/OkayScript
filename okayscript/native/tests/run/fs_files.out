@@ -1,0 +1,57 @@
+MakeDirs: ok
+MakeDirs again: ok
+MakeDir existing: already there
+WriteAll: ok
+Append: ok
+first line
+second line é
+26
+false
+true
+true
+Stat missing: no such file or folder
+true
+false
+true
+4
+Close twice: ok
+Read closed: not an open file
+3890
+0,1,2,3,4,5,6,7,8,9,
+997,998,999,
+WriteAll shorter: ok
+short
+Zeta.txt
+_under
+a
+alpha.txt
+big.bin
+ListDir of a file: not a folder
+ListDir missing: no such file or folder
+0
+Rename: ok
+false
+Rename over: ok
+a
+Remove full folder: folder not empty
+Remove empty folder: ok
+Remove file: ok
+Remove missing: no such file or folder
+ReadAll missing: no such file or folder
+ReadAll folder: a folder
+ReadAll 0 byte: invalid argument
+WriteAll into missing folder: NotFound
+RemoveAll: ok
+false
+11
+error
+too many open files
+c.txt
+b
+a/b
+
+/
+.gz
+
+x
+a/x

@@ -1,0 +1,5 @@
+module b13
+
+function main() {
+    int[3] a = [1, 2]
+}

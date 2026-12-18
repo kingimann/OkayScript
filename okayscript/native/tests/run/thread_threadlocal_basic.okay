@@ -1,0 +1,30 @@
+module thread_threadlocal_basic
+import okay.thread
+
+// Each thread has its own copy of a threadlocal variable, starting from its starting value.
+threadlocal long counter = 5
+threadlocal string_view label = "start"
+
+function Bump(long n) -> long {
+    for i in 0..n {
+        counter++
+    }
+    return counter
+}
+
+function LabelLength() -> long {
+    label = "a longer label"
+    return label.Length() as long
+}
+
+function main() {
+    counter = 100
+    var a = spawn Bump(1000)
+    var b = spawn Bump(2000)
+    var c = spawn LabelLength()
+    print(a.Join())
+    print(b.Join())
+    print(c.Join())
+    print(counter)
+    print(label)
+}

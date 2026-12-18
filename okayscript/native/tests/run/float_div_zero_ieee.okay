@@ -1,0 +1,17 @@
+module float_div_zero_ieee
+
+// Dividing a float by zero is not a panic: IEEE 754 gives inf, -inf or nan.
+function main() {
+    double z = 0.0
+    print(1.0 / z)
+    print(-1.0 / z)
+    print(z / z)
+    float fz = 0.0
+    print(1.0 / fz)
+    float big = 3.0e38
+    print(big * 10.0)
+    double huge = 1.0e308
+    print(huge * 10.0)
+    int n = 5
+    print(n / 2)
+}

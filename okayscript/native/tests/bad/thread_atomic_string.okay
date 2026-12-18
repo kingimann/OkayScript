@@ -1,0 +1,7 @@
+module thread_atomic_string
+import okay.sync
+
+sync.Atomic<string> name
+
+function main() {
+}

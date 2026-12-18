@@ -1,0 +1,37 @@
+module checkspass
+
+// Values at the edge that must NOT panic.
+function main() {
+    int big = 2147483647
+    int low = -2147483647
+    print(big - 1)
+    print(low - 1)
+    print(low + big)
+    signed char x = 127
+    signed char y = -128
+    print(x + y)
+    print(x - 127)
+    unsigned char m = 255
+    print(m - 255)
+    unsigned int u = 4294967295
+    print(u - 1)
+    long hi = 9223372036854775807
+    long lo = -9223372036854775807
+    print(hi - 1)
+    print(lo - 1)
+    print(hi + lo)
+    unsigned long max = 18446744073709551615
+    print(max - 1)
+    print(max - max)
+    int neg = -7
+    print(neg / -1)
+    print(neg % -1)
+    int mn = -2147483648
+    print(mn / 1)
+    print(mn / 2)
+    print(mn + 1)
+    unsigned int one = 1
+    print(one << 31)
+    print(max >> 63)
+    print(-(low))
+}

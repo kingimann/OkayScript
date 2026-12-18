@@ -1,0 +1,1 @@
+bad/init_wrong_shape.okay:5:14: error OS2101: a constructor is written `constructor(parameters) { ... }` (no `function`, no `this`); `Init` is not a method name any more

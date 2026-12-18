@@ -1,0 +1,5 @@
+module toobig
+
+function main() {
+    unsigned char b = 256
+}

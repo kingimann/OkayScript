@@ -1,0 +1,18 @@
+module array_not_zeroable
+
+// An array of values that need cleanup starts as zeros when it has no value: the type must allow that.
+
+struct Handle {
+    int id
+    constructor(int id0) {
+        id = id0
+    }
+    destructor() {
+        print(id)
+    }
+}
+
+function main() {
+    Handle[3] hs
+    print(hs.length)
+}

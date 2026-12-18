@@ -1,0 +1,5 @@
+module type_unsigned_alone
+
+// `unsigned` alone is not a type: write `unsigned int`
+function Twice(unsigned int x) -> unsigned { return x * 2 }
+function main() { print(Twice(2)) }

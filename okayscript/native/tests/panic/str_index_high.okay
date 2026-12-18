@@ -1,0 +1,8 @@
+module ps1
+
+function main() {
+    string_view s = "abc"
+    print(s[2])
+    unsigned long i = s.length
+    print(s[i])
+}

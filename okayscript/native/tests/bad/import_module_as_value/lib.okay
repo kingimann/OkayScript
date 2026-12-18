@@ -1,0 +1,5 @@
+module lib
+
+public function one() -> int {
+    return 1
+}

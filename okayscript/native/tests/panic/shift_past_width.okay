@@ -1,0 +1,6 @@
+module p9
+
+function main() {
+    int s = 40
+    print(1 << s)
+}

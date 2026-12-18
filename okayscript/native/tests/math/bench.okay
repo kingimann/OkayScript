@@ -1,0 +1,54 @@
+module bench
+import okay.arch.linux_x64 as sys
+import fns
+import cfg
+
+// Speed of one okay.math function (run_math.sh, linux-x64 only: it reads the clock with clock_gettime, system call 228).
+// 4096 inputs uniform in [LO, HI] (both arguments), called REPS times over; prints nanoseconds per call, the time of
+// the call through fns.Run included (math_ref --bench does the same through a switch).
+struct TimeSpec {
+    internal long sec
+    internal long nsec
+}
+
+function Now() -> long {
+    var t = TimeSpec { sec = 0, nsec = 0 }
+    unsafe {
+        sys.Syscall2(228, 1, &t as long)
+    }
+    return t.sec * 1000000000 + t.nsec
+}
+
+unsigned long[4096] xs
+unsigned long[4096] ys
+
+function main() {
+    long f = cfg.FUNC
+    long i = 0
+    while (i < 4096) {
+        double x = fns.Uniform(cfg.LO, cfg.HI)
+        double y = fns.Uniform(cfg.LO, cfg.HI)
+        if (f >= 64) {
+            xs[i] = fns.Bits32(x)
+            ys[i] = fns.Bits32(y)
+        } else {
+            xs[i] = fns.Bits64(x)
+            ys[i] = fns.Bits64(y)
+        }
+        i++
+    }
+    unsigned long sink = 0
+    long t0 = Now()
+    long r = 0
+    while (r < cfg.REPS) {
+        i = 0
+        while (i < 4096) {
+            sink = sink ^ fns.Run(f, xs[i], ys[i])
+            i++
+        }
+        r++
+    }
+    long t1 = Now()
+    print(((t1 - t0) as double) / ((cfg.REPS * 4096) as double))
+    print(sink & 1)
+}

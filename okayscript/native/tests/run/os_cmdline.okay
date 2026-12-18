@@ -1,0 +1,86 @@
+module os_cmdline
+import okay.os.cmdline as cmdline
+
+// The Windows command-line rules (okay.os.cmdline, design note 28) on every target: what Windows programs read their
+// arguments with (okay.os.Args on windows-x64) and the inverse okay.os.Run writes for CreateProcessW. The expected splits
+// were worked out by hand from Microsoft's "Parsing C command-line arguments"; the round trips must give the arguments
+// back exactly. Also UTF-8 to UTF-16 and back (okay.text), which every Windows call goes through.
+
+function Show(string_view line) {
+    List<string> args = cmdline.Split(line)
+    string out = string("")
+    for i in 0..args.Length() {
+        out.Append($"[{args.Get(i).AsStr()}]")
+    }
+    print(out.AsStr())
+}
+
+function RoundTrip(string_view program, List<string> args) {
+    string line = cmdline.Join(program, args)
+    print(line.AsStr())
+    List<string> back = cmdline.Split(line.AsStr())
+    bool same = back.Length() == args.Length() + 1 && back.Get(0).AsStr() == program
+    for (unsigned long i = 0; same && i < args.Length(); i++) {
+        same = back.Get(i + 1).AsStr() == args.Get(i).AsStr()
+    }
+    print(same)
+}
+
+function main() {
+    Show("prog a b c")
+    Show("\"C:\\Program Files\\x.exe\" -v \"two words\"")
+    Show("p a\\\\\\\"b")             // a\\\"b: three backslashes and a quote: one backslash and a quote
+    Show("p a\\\\\\\\\"b c\" d")     // a\\\\"b c" d: four and a quote: two, and a quoted part
+    Show("p a\\b\\c")                // backslashes not before a quote are themselves
+    Show("p \"a\"\"b\"")             // "" inside quotes is one quote
+    Show("p \"\" x")                 // an empty argument
+    Show("p   spaced\t\ttabs  ")
+    Show("p \"unterminated arg")
+    Show("p \"a\\\"b\"")
+    Show("p a\"b c\"d")
+    Show("")
+    List<string> args = List<string>()
+    args.Push(string("plain"))
+    args.Push(string("two words"))
+    args.Push(string(""))
+    args.Push(string("q\"uote"))
+    args.Push(string("back\\slash\\"))
+    args.Push(string("tab\there"))
+    args.Push(string("end\\\\"))
+    args.Push(string("\\\"x"))
+    args.Push(string("new\nline"))
+    RoundTrip("C:\\a b\\p.exe", args)
+    RoundTrip("p", args)
+
+    // UTF-16: é (U+00E9), € (U+20AC) and 𝄞 (U+1D11E, a surrogate pair)
+    List<unsigned short> w = List<unsigned short>()
+    print(AppendUtf16(ref w, "h\u{e9}\u{20ac}\u{1d11e}!"))
+    string hex = string("")
+    for i in 0..w.Length() {
+        hex.Append($"{w.Get(i) as unsigned long} ")
+    }
+    print(hex.AsStr())
+    string back = string("")
+    unsigned short[6] wa  // the List's items in an array (a List's own memory is private to it)
+    for i in 0..w.Length() {
+        wa[i] = w.Get(i)
+    }
+    unsafe {
+        back.AppendUtf16(&wa[0], w.Length())
+    }
+    print(back.AsStr() == "h\u{e9}\u{20ac}\u{1d11e}!")
+    // a lone surrogate becomes U+FFFD; bytes that are not UTF-8 are refused
+    List<unsigned short> lone = List<unsigned short>()
+    lone.Push(55357 as unsigned short)
+    lone.Push(65 as unsigned short)
+    string fixed = string("")
+    unsigned short[2] la = [lone.Get(0), lone.Get(1)]
+    unsafe {
+        fixed.AppendUtf16(&la[0], 2)
+    }
+    print(fixed.AsStr() == "\u{fffd}A")
+    string bad = string("ok")
+    bad.PushByte(255)
+    List<unsigned short> w2 = List<unsigned short>()
+    print(AppendUtf16(ref w2, bad.AsStr()))
+}

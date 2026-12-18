@@ -1,0 +1,6 @@
+module b11
+
+function main() {
+    int x = 3
+    print(x[0])
+}

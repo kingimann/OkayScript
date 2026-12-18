@@ -1,0 +1,58 @@
+module field_starting_values
+// Field starting values (design note 1.4 `field`, section 29): `T()`, `T(args)` (before Init), a struct literal that
+// leaves a field out, arrays without a value, nested structs, generic structs and module variables.
+
+const BASE = 40
+
+struct Stats {
+    public int hp = BASE + 60
+    public float speed = 2.5
+    public bool alive = true
+    public char mark = 'x'
+    public string_view name = "nobody"
+    public long kills
+}
+
+struct Player {
+    public Stats stats            // no starting value of its own: Stats's are used
+    public int level = 1
+    public string title = string("rookie")
+
+    public constructor(int startLevel) {
+        level = level + startLevel   // the starting value is set before Init runs
+    }
+}
+
+struct Pair<T> {
+    T first
+    public int count = 7
+}
+
+Stats globalStats
+
+function Show(Stats s) {
+    print(s.hp)
+    print(s.speed)
+    print(s.alive)
+    print(s.mark)
+    print(s.name)
+    print(s.kills)
+}
+
+function main() {
+    Stats a = Stats()
+    Show(a)
+    Stats b = Stats { hp = 5, name = "bob", kills = 3 }   // the others from their starting values
+    Show(b)
+    Player p = Player(4)
+    print(p.level)            // 1 + 4
+    print(p.stats.hp)
+    print(p.title.AsStr())
+    Stats[3] many
+    print(many[2].hp + many[0].hp)
+    Pair<string_view> q = Pair<string_view>()
+    print(q.count)
+    print(globalStats.hp)
+    print(globalStats.name)
+    print(LiveBlocks())       // 1: p.title is still alive here
+}

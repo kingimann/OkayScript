@@ -1,0 +1,7 @@
+module export_generic
+
+export "C" function Twice<T>(T x) -> T {
+    return x + x
+}
+
+function main() {}

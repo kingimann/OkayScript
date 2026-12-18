@@ -1,0 +1,29 @@
+module errors
+
+enum ReadError {
+    Missing,
+    Bad(int at),
+}
+
+function Parse(string_view s) -> int throws ReadError {
+    if (s.length == 0) {
+        throw ReadError.Missing
+    }
+    return 1
+}
+
+function Twice(string_view s) -> int throws ReadError {
+    return try Parse(s) * 2
+}
+
+function main() {
+    try {
+        print(try Twice("7"))
+    } catch (ReadError problem) {
+        match (problem) {
+            Missing => print("missing")
+            Bad(at) => print(at)
+        }
+    }
+    print(Parse("") catch 0)
+}

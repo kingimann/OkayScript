@@ -1,0 +1,10 @@
+module thread_spawn_no_import
+
+function F() -> long {
+    return 1
+}
+
+function main() {
+    var h = spawn F()
+    print(h.Join())
+}

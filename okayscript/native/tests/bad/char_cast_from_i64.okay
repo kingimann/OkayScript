@@ -1,0 +1,6 @@
+module b14
+
+function main() {
+    long n = 5
+    print(n as char)
+}

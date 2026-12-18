@@ -1,0 +1,8 @@
+module strings
+
+// string is okay.text's (section 22); like every variable, one without a value cannot be read.
+
+function main() {
+    string s
+    print(s.Length())
+}

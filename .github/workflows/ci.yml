@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cmake:
+    name: Language library, script VM and their tests (CMake)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install Ninja
+        run: sudo apt-get update && sudo apt-get install -y ninja-build
+      - name: Configure
+        run: cmake -S . -B build-cmake -G Ninja
+      - name: Build
+        run: cmake --build build-cmake
+      - name: Test
+        run: ctest --test-dir build-cmake --output-on-failure -j "$(nproc)"
+
+  native:
+    name: Native compiler and its tests (linux-x64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the native compiler and run its tests
+        run: TARGETS=linux-x64 JOBS="$(nproc)" bash okayscript/native/build.sh --test
+
+  windows-cross:
+    name: okayscript.exe for Windows (MinGW cross-compile)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+      - name: Install MinGW (win32 thread model, the one releases are built with)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends g++-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64 mingw-w64-x86-64-dev
+          x86_64-w64-mingw32-g++ -v 2>&1 | grep '^Thread model: win32$'
+      - name: Build the Linux compiler (it writes okay.math's object for the Windows build)
+        run: JOBS="$(nproc)" bash okayscript/native/build.sh --compiler-only
+      - name: Cross-compile okayscript.exe
+        run: |
+          OKAYSCRIPT_HOST="$PWD/okayscript/native/build/okayscript" OKAYSCRIPT_OUT="$PWD/out/win" JOBS="$(nproc)" \
+            bash okayscript/native/build.sh --windows
+          ls -l out/win/okayscript.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: okayscript-windows-x64
+          path: out/win/okayscript.exe

@@ -1,0 +1,24 @@
+module thread_atomic_counter
+import okay.thread
+import okay.sync
+
+// Four threads add 1 a hundred thousand times each to one Atomic: exactly 400000, every run.
+sync.Atomic<long> hits
+
+function Count(long n) {
+    for i in 0..n {
+        hits.Add(1, sync.Order.Relaxed)
+    }
+}
+
+function main() {
+    var a = spawn Count(100000)
+    var b = spawn Count(100000)
+    var c = spawn Count(100000)
+    var d = spawn Count(100000)
+    a.Join()
+    b.Join()
+    c.Join()
+    d.Join()
+    print(hits.Load(sync.Order.SeqCst))
+}

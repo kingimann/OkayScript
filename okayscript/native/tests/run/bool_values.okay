@@ -1,0 +1,17 @@
+module boolvalues
+
+struct Flags { public bool a; public bool b; public unsigned char n }
+
+function both(Flags f) -> bool { return f.a && f.b }
+
+function main() {
+    print(true)
+    print(false)
+    var f = Flags { a = true, b = false, n = 3 }
+    print(both(f))
+    f.b = true
+    print(both(f))
+    bool same = f.a == f.b
+    print(same)
+    print(f.a != f.b)
+}

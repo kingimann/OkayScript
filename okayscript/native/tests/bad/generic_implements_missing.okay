@@ -1,0 +1,11 @@
+module generic_implements_missing
+// An instance of a generic struct must have the interface's methods.
+interface Sized {
+    function Count(this) -> unsigned long
+}
+struct Box<T> : Sized {
+    T v
+}
+function main() {
+    Box<int> b = Box<int> { v = 1 }
+}

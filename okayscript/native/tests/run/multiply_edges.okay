@@ -1,0 +1,22 @@
+module muledges
+
+function main() {
+    long a = 3037000499
+    print(a * a)                      // the largest square that fits
+    long m = -9223372036854775807 - 1
+    print(m * 1)
+    long one = 1
+    print(m * one)
+    long neg1 = -1
+    print(neg1 * 9223372036854775807)
+    print(neg1 * neg1)
+    long big = 4294967296              // 2^32
+    print(big * 2147483647)           // 2^63 - 2^32
+    print(big * -2147483648)          // -2^63
+    print(0 * m)
+    unsigned long u = 4294967295
+    print(u * u)                      // 2^64 - 2^33 + 1
+    unsigned long k = 4294967296
+    print(k * 4294967295)             // 2^64 - 2^32
+    print(k * 0)
+}

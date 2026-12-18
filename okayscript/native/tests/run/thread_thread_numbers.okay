@@ -1,0 +1,27 @@
+module thread_thread_numbers
+import okay.thread
+import okay.sync
+
+// Every thread has its own number (main is 0) and its own threadlocal copy; 8 threads each record theirs.
+threadlocal unsigned long mine = 0
+sync.Atomic<unsigned long> sum
+
+function Note() -> unsigned long {
+    mine = thread.Current()
+    sum.Add(mine, sync.Order.Relaxed)
+    return mine
+}
+
+function main() {
+    List<thread.Handle<unsigned long>> hs = List<thread.Handle<unsigned long>>()
+    for (long i = 0; i < 8; i++) {
+        hs.Push(spawn Note())
+    }
+    unsigned long seen = 0
+    while (hs.Length() > 0) {
+        seen += hs.Pop().Join()
+    }
+    print(seen == sum.Load(sync.Order.SeqCst))
+    print(thread.Current())
+    print(mine)
+}

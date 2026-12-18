@@ -1,0 +1,7 @@
+// await is for an async function (as natively: OS2202; the top level waits with t.Wait()).
+async function Load() {
+    return 1
+}
+function Plain() {
+    return await Load()
+}

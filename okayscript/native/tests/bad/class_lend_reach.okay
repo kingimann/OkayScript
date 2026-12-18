@@ -1,0 +1,18 @@
+module class_lend_reach
+class Inner {
+    public long v
+}
+class Outer {
+    public Inner inner
+    public constructor() {
+        inner = Inner()
+    }
+}
+function Replace(ref Outer o, ref long v) {
+    o = Outer()
+    v = 1
+}
+function main() {
+    Outer o = Outer()
+    Replace(ref o, ref o.inner.v)
+}

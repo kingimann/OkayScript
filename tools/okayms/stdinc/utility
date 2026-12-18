@@ -1,0 +1,44 @@
+// okay-ms own standard header: std::move, std::forward and std::swap, written from ISO/IEC 14882 [forward]
+// [utility.swap] and [pairs] (a plain pair with first and second, no tuple protocol). std::move(x) is x as an rvalue: a call that takes `T&&` (a move constructor, a move
+// assignment) accepts it where a plain lvalue is refused. In this compiler a function that returns `T&&` hands back the
+// address of its argument and the call is marked as an rvalue.
+#pragma once
+namespace std {
+// min(a, b) and max(a, b) ([alg.min.max] 1, 9) are also declared here (Round 38): the C++ library of Microsoft's
+// compiler, which okay-ms stands in for, gives them to every header that includes its common utility part, and
+// OkayShader.cpp calls std::min with only <chrono>, <sstream>, <filesystem> and <unordered_map> included ([res.on.headers]
+// 1 lets a header include others). <algorithm> includes this header.
+template <typename T> const T &min(const T &a, const T &b) { return b < a ? b : a; }
+template <typename T> const T &max(const T &a, const T &b) { return a < b ? b : a; }
+template <typename A, typename B>
+struct pair {
+    A first;
+    B second;
+    pair() : first(), second() {}
+    pair(const A& a, const B& b) : first(a), second(b) {}
+    // A pair of other member types, each converted ([pairs.pair] 14; Round 43): `std::pair<const T*, int> k =
+    // std::make_pair(&t, 1)` with t not const. Before, okay-ms copied the other pair's bytes without a check
+    // (Browser/Layout.cpp's cache key), and from Round 43 such a copy is refused.
+    template <typename U, typename V>
+    pair(const pair<U, V>& o) : first(o.first), second(o.second) {}
+};
+template <typename A, typename B> pair<A, B> make_pair(const A& a, const B& b) { return pair<A, B>(a, b); }
+// [pairs.spec] (Round 31): == compares both members, < compares first and then second. Before, there were none, and
+// okay-ms compared two pairs' bytes (std::sort of pair<float, int> in Mesh.hpp's nearest-point search).
+template <typename A, typename B> bool operator==(const pair<A, B>& x, const pair<A, B>& y) {
+    return x.first == y.first && x.second == y.second;
+}
+template <typename A, typename B> bool operator!=(const pair<A, B>& x, const pair<A, B>& y) { return !(x == y); }
+template <typename A, typename B> bool operator<(const pair<A, B>& x, const pair<A, B>& y) {
+    return x.first < y.first || (!(y.first < x.first) && x.second < y.second);
+}
+template <typename A, typename B> bool operator>(const pair<A, B>& x, const pair<A, B>& y) { return y < x; }
+template <typename A, typename B> bool operator<=(const pair<A, B>& x, const pair<A, B>& y) { return !(y < x); }
+template <typename A, typename B> bool operator>=(const pair<A, B>& x, const pair<A, B>& y) { return !(x < y); }
+template <typename T> T&& move(T& x) { return x; }
+template <typename T> T&& forward(T& x) { return x; }
+template <typename T> void swap(T& a, T& b) { T t = move(a); a = move(b); b = move(t); }
+// [comparisons]: the function objects the ordered containers default to (also reached through <functional>).
+template <typename T> struct less { bool operator()(const T& a, const T& b) const { return a < b; } };
+template <typename T> struct greater { bool operator()(const T& a, const T& b) const { return a > b; } };
+}

@@ -1,0 +1,14 @@
+module m
+
+enum Shape { Circle(int r), Rect(int w, int h), Dot }
+
+function Area(Shape s) -> int {
+    match (s) {
+        Circle(r) => return r
+        Rect(w, h) if w > 0 => return w * h
+        Dot => return 0
+    }
+}
+
+function main() {
+}

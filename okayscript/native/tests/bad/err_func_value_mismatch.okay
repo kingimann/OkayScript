@@ -1,0 +1,12 @@
+module err_func_value_mismatch
+// A function that does not throw is not a value of a throwing function type (its caller would read an error word
+// it never sets): the types differ.
+enum E {
+    Fail,
+}
+function Twice(long v) -> long {
+    return v * 2
+}
+function main() {
+    (long) => long throws E f = Twice
+}

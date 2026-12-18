@@ -1,0 +1,7 @@
+module argcount
+
+function f(int a) -> int { return a }
+
+function main() {
+    print(f(1, 2))
+}

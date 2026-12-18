@@ -1,0 +1,5 @@
+module lexbad
+
+function main() {
+    int x = 5 ` 3
+}

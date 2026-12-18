@@ -1,0 +1,4 @@
+module lib
+
+export "C" function okay_value() -> int { return 2 }
+public function Other() -> int { return 3 }

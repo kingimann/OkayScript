@@ -1,0 +1,6 @@
+module b
+import c
+
+public function two() -> int {
+    return c.three() - 1
+}

@@ -1,0 +1,15 @@
+module i8test
+
+function main() {
+    signed char a = 127
+    a = a + 1
+    print(a)
+    signed char b = -128
+    print(b / 2)
+    print(b as unsigned char)
+    signed char c = -7
+    print(c % 3)
+    print(c >> 1)
+    signed char d = 100
+    print(d * 3)
+}

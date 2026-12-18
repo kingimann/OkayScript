@@ -1,0 +1,38 @@
+module os_clock
+import okay.os
+import okay.fs
+
+// okay.os's clocks, sleeping, CPU count, current folder and environment on every target (design note 28). The values
+// differ from machine to machine, so only their relations are printed.
+
+function main() {
+    long t0 = os.MonotonicNs()
+    os.SleepMs(30)
+    long t1 = os.MonotonicNs()
+    print(t1 - t0 >= 25000000)   // at least the 30 ms asked (25 allows a coarse clock's rounding)
+    print(t1 - t0 < 5000000000)  // and not wildly more
+    os.SleepMs(0)
+    os.SleepMs(-5)
+    long now = os.UnixTimeNs()
+    print(now > 1764547200000000000)  // after 2025-12-01
+    print(now < 4102444800000000000)  // before 2100
+    print(os.CpuCount() >= 1)
+    string cwd = os.CurrentDir() catch string("")
+    print(cwd.Length() > 0)
+    print(fs.IsDir(cwd.AsStr()))
+    string path = string("")
+    print(os.Env("PATH", ref path))        // every system has one
+    print(path.Length() > 0)
+    string nothing = string("")
+    print(os.Env("OKAY_SURELY_NOT_SET_42", ref nothing))
+    List<string> env = os.EnvList()
+    bool found = false
+    for i in 0..env.Length() {
+        string_view e = env.Get(i).AsStr()
+        if (e.length > 5 && (e[0..5] == "PATH=" || e[0..5] == "Path=")) {
+            found = true
+        }
+    }
+    print(found)
+    print(os.Args().Length() >= 1)
+}

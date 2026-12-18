@@ -1,0 +1,13 @@
+module util.text
+
+public function greet() -> string_view {
+    return "hi there"
+}
+
+public function chars(string_view s) -> unsigned long {
+    unsigned long n = 0
+    foreach (c in s) {
+        n += 1
+    }
+    return n
+}

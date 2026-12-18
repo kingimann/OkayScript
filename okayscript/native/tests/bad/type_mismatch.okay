@@ -1,0 +1,5 @@
+module mismatch
+
+function main() {
+    int x = true
+}

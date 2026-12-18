@@ -1,0 +1,15 @@
+module i64test
+
+function main() {
+    long x = 9223372036854775807
+    print(x)
+    x += 1
+    print(x)
+    long y = -9
+    print(y / 4)
+    print(y % 4)
+    print(y >> 1)
+    print(y << 60)
+    long z = 1000000007
+    print(z * z)
+}

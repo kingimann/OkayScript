@@ -1,0 +1,11 @@
+module other
+import tally
+
+public function bump_twice() {
+    tally.bump()
+    tally.bump()
+}
+
+public function read() -> int {
+    return tally.count * 10
+}

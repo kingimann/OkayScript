@@ -1,0 +1,20 @@
+module shifts
+
+function main() {
+    unsigned char x = 1
+    x = x << 7
+    print(x)
+    signed char y = -128
+    print(y >> 7)
+    unsigned long one = 1
+    print(one << 63)
+    long l = 1
+    print(l << 62)
+    int s = 3
+    print(1 << s)
+    unsigned int m = 4294967295
+    print(m >> s)
+    int n = -1
+    print(n >> s)
+    print((n as unsigned int) >> 28)
+}

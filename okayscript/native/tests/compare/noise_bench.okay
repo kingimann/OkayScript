@@ -1,0 +1,71 @@
+module noise_bench
+import okay.math
+
+// Comparative test (section 22, 32): the same work as noise_bench.cpp, same checksums. 2D gradient noise in double (an
+// integer hash picks one of 8 gradients per lattice corner, a quintic fade, bilinear blend) summed in 5 octaves over a
+// 1024 x 1024 grid, as terrain code does. Our own code.
+
+function Hash2(int x, int y) -> unsigned int {
+    unsigned int h = (x as unsigned int *% 374761393) ^ (y as unsigned int *% 668265263)
+    h = (h ^ (h >> 13)) *% 1274126177
+    return h ^ (h >> 16)
+}
+
+function Grad(unsigned int h, double dx, double dy) -> double {
+    unsigned int g = h & 7
+    if (g == 0) { return dx + dy }
+    if (g == 1) { return dx - dy }
+    if (g == 2) { return -dx + dy }
+    if (g == 3) { return -dx - dy }
+    if (g == 4) { return dx }
+    if (g == 5) { return -dx }
+    if (g == 6) { return dy }
+    return -dy
+}
+
+function Fade(double t) -> double { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0) }
+function Mix(double a, double b, double t) -> double { return a + (b - a) * t }
+
+function Noise(double x, double y) -> double {
+    double fx = math.Floor(x)
+    double fy = math.Floor(y)
+    int ix = fx as int
+    int iy = fy as int
+    double dx = x - fx
+    double dy = y - fy
+    double n00 = Grad(Hash2(ix, iy), dx, dy)
+    double n10 = Grad(Hash2(ix + 1, iy), dx - 1.0, dy)
+    double n01 = Grad(Hash2(ix, iy + 1), dx, dy - 1.0)
+    double n11 = Grad(Hash2(ix + 1, iy + 1), dx - 1.0, dy - 1.0)
+    double u = Fade(dx)
+    double v = Fade(dy)
+    return Mix(Mix(n00, n10, u), Mix(n01, n11, u), v)
+}
+
+function Fbm(double x, double y) -> double {
+    double sum = 0.0
+    double amp = 0.5
+    double freq = 1.0
+    for (int o = 0; o < 5; o++) {
+        sum = sum + amp * Noise(x * freq, y * freq)
+        amp = amp * 0.5
+        freq = freq * 2.0
+    }
+    return sum
+}
+
+function main() {
+    double total = 0.0
+    double high = -10.0
+    for (int j = 0; j < 1024; j++) {
+        for (int i = 0; i < 1024; i++) {
+            double h = Fbm(i as double * 0.0137 - 3.0, j as double * 0.0219 + 1.0)
+            total = total + h
+            if (h > high) {
+                high = h
+            }
+        }
+    }
+    print(math.Bits(total))
+    print(math.Bits(high))
+}

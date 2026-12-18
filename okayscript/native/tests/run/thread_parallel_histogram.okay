@@ -1,0 +1,38 @@
+module thread_parallel_histogram
+import okay.thread
+import okay.sync
+
+
+// A histogram of 400000 pseudo-random values in 16 buckets, made by 6 threads into Atomics, and once more on the
+// main thread alone: the two must be the same, bucket for bucket.
+sync.Atomic<long>[16] buckets
+
+function Value(unsigned long i) -> unsigned long {
+    unsigned long x = (i + 1) *% 6364136223846793005
+    x = x ^ (x >> 29)
+    x *%= 1442695040888963407
+    return x >> 60
+}
+
+function main() {
+    thread.Each(400000, 6, (first, end) => {
+        for i in first..end {
+            buckets[Value(i)].Add(1, sync.Order.Relaxed)
+        }
+    })
+    long[16] alone
+    for (unsigned long i = 0; i < 400000; i++) {
+        alone[Value(i)] += 1
+    }
+    long same = 0
+    long all = 0
+    for (unsigned long b = 0; b < 16; b++) {
+        long v = buckets[b].Load(sync.Order.SeqCst)
+        all += v
+        if (v == alone[b]) {
+            same++
+        }
+    }
+    print(same)
+    print(all)
+}

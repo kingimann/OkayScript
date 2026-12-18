@@ -1,0 +1,9 @@
+module winclose
+import okay.arch.linux_x64 as sys
+
+// Windows has no system calls; CLOSE has no kernel32 counterpart in the compiler yet.
+function main() {
+    unsafe {
+        sys.Syscall1(sys.CLOSE, 1)
+    }
+}

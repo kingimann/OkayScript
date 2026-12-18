@@ -1,0 +1,19 @@
+module inference
+
+function big() -> long { return 5000000000 }
+
+function main() {
+    var a = 5
+    var b = a + 1
+    print(b)
+    var d = 5 as unsigned char
+    d = d + 251
+    print(d)
+    var flag = a > 3
+    print(flag)
+    var g = big()
+    print(g / 1000)
+    var h = g
+    h = h + 1
+    print(h)
+}

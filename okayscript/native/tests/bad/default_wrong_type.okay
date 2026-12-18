@@ -1,0 +1,6 @@
+module default_wrong_type
+function Twice(int a = "two") -> int {
+    return a * 2
+}
+function main() {
+}

@@ -1,0 +1,19 @@
+module thread_race_global_deep
+import okay.thread
+
+// The race is two calls below the thread's function: the check follows the calls.
+long[16] seen
+
+function Note(long v) {
+    seen[v % 16] += 1
+}
+
+function Work(long n) {
+    for (long i = 0; i < n; i++) {
+        Note(i)
+    }
+}
+
+function main() {
+    var h = spawn Work(10)
+}

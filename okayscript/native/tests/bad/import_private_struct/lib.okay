@@ -1,0 +1,9 @@
+module lib
+
+struct Secret {
+    int v
+}
+
+public function make() -> int {
+    return 1
+}

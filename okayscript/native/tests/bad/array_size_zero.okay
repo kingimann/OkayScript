@@ -1,0 +1,5 @@
+module b9
+
+function main() {
+    int[0] a
+}

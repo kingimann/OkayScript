@@ -1,0 +1,6 @@
+module b16
+
+function main() {
+    char c = 'a'
+    print(c as unsigned char)
+}

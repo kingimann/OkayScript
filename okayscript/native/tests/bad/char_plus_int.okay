@@ -1,0 +1,6 @@
+module b13
+
+function main() {
+    char c = 'a'
+    print(c + 1)
+}

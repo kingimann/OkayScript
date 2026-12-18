@@ -1,0 +1,18 @@
+module forbasic
+
+function main() {
+    int sum = 0
+    for (int i = 1; i <= 10; i++) {
+        sum += i
+    }
+    print(sum)                              // 55
+    long prod = 1
+    for (var k = 1; k <= 5; k++) prod *= k
+    print(prod)                             // 120
+    int j = 0
+    for (; j < 3; j++) { }
+    print(j)                                // 3
+    for (int d = 10; d > 0; d -= 3) print(d) // 10 7 4 1
+    int n = 0
+    for (n = 5; n < 8; n += 1) print(n)     // 5 6 7
+}

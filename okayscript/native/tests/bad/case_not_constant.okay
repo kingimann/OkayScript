@@ -1,0 +1,9 @@
+module b3
+
+function main() {
+    int x = 1
+    int y = 2
+    switch (x) {
+        case y: print(1)
+    }
+}

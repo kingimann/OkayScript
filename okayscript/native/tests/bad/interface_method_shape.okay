@@ -1,0 +1,17 @@
+module interface_method_shape
+// An implementing method has the same result, parameters and this (OS2063, section 29).
+interface Shape {
+    function Area(this) -> double
+}
+struct Circle : Shape {
+    double r
+    public function Area(this) -> double { return r }
+}
+struct Rock {
+    int w
+}
+struct Bad : Shape {
+    int x
+    public function Area(this) -> float { return 1.0 }
+}
+function main() {}

@@ -1,0 +1,18 @@
+module pf4
+
+function half(int v) -> int {
+    return 100 / (v - 3)
+}
+
+function sum(int n) -> int {
+    int total = 0
+    for (int i = 0; i < n; i++) {
+        total += half(i)
+    }
+    return total
+}
+
+function main() {
+    print(sum(3))
+    print(sum(5))
+}

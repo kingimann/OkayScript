@@ -1,0 +1,13 @@
+module interface_shape_to_solid
+// A Shape value is not a Solid: only the other way round.
+interface Shape {
+    function Area(this) -> double
+}
+interface Solid : Shape {
+    function Volume(this) -> double
+}
+function Use(Solid s) {}
+function Pass(Shape s) {
+    Use(s)
+}
+function main() {}

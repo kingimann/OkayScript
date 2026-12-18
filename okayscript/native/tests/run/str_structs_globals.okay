@@ -1,0 +1,26 @@
+module str_structs_globals
+
+string_view greeting = "hello"
+
+struct Named {
+    public string_view name
+    public unsigned long id
+}
+
+function pick(Named n) -> string_view {
+    return n.name
+}
+
+function main() {
+    Named n = Named { name = "bob", id = 7 }
+    print(n.name)
+    print(n.name.length)
+    print(greeting[1..3])
+    greeting = "bye"
+    print(greeting)
+    print(pick(n))
+    print(pick(n)[1..])
+    string_view[2] pair = ["left", "right"]
+    print(pair[1])
+    print(pair[0].length)
+}

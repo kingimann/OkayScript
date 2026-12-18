@@ -1,0 +1,78 @@
+module generic_implements
+
+
+// A generic struct that implements an interface (design note 47): each instance implements it, with the instance's
+// own methods in its vtable; a default body works for instances too.
+interface Sized {
+    function Count(this) -> unsigned long
+    function Empty(this) -> bool {
+        return Count() == 0
+    }
+}
+
+interface Describe {
+    function Show(this)
+}
+
+struct Stack<T> : Sized, Describe {
+    public List<T> items
+    public function Push(ref this, T v) {
+        items.Push(v)
+    }
+    public function Count(this) -> unsigned long {
+        return items.Length()
+    }
+    public function Show(this) {
+        print(items.Length())
+    }
+}
+
+struct Pair<A, B> : Sized {
+    public A first
+    public B second
+    public function Count(this) -> unsigned long {
+        return 2
+    }
+}
+
+function Total(List<Sized> all) -> unsigned long {
+    unsigned long n = 0
+    for i in 0..all.Length() {
+        n = n + all.Get(i).Count()
+    }
+    return n
+}
+
+function IsEmpty<T: Sized>(T x) -> bool {
+    return x.Empty()
+}
+
+function Run() {
+    Stack<long> a = Stack<long> { items = List<long>() }
+    print(a.Empty())
+    a.Push(1)
+    a.Push(2)
+    a.Push(3)
+    Stack<string_view> b = Stack<string_view> { items = List<string_view>() }
+    b.Push("x")
+    print(IsEmpty<Stack<string_view>>(b))
+    Stack<char> c = Stack<char> { items = List<char>() }
+    c.Push('q')
+    c.Push('r')
+    Describe d = c                      // c moves into the interface value
+    d.Show()
+    List<Sized> all = List<Sized>()
+    all.Push(a)
+    all.Push(b)
+    all.Push(Pair<int, bool> { first = 1, second = true })
+    all.Push(Stack<double> { items = List<double>() })
+    print(Total(all))                   // 3 + 1 + 2 + 0
+    print(all.Get(3).Empty())
+    if (all.Get(1) is Stack<string_view> s) {
+        print(s.Count())
+    }
+}
+
+function main() {
+    Run()
+}

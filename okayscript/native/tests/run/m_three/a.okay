@@ -1,0 +1,14 @@
+module a
+import b
+
+function secret() -> int {
+    return 7
+}
+
+public function calc(int v) -> int {
+    return b.twice(v) + b.base()
+}
+
+public function reveal() -> int {
+    return secret() * 3
+}

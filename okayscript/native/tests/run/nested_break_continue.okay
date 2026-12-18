@@ -1,0 +1,20 @@
+module nestedloops
+
+function main() {
+    // break leaves only the inner loop
+    for i in 0..3 {
+        for j in 0..5 {
+            if (j == 2) { break }
+            print(i * 10 + j)
+        }
+    }
+    // continue in the inner loop skips the odd b: for each a, b is 0 and 2
+    int total = 0
+    for a in 0..4 {
+        for b in 0..4 {
+            if (b % 2 == 1) { continue }
+            total += a * 100 + b
+        }
+    }
+    print(total)        // 2 * 100 * (0+1+2+3) + 4 * (0+2) = 1208
+}

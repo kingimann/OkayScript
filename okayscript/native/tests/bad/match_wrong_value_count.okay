@@ -1,0 +1,11 @@
+module m
+
+enum Shape { Rect(int w, int h), Dot }
+
+function main() {
+    var s = Shape.Dot
+    match (s) {
+        Rect(w) => print(w)
+        Dot => print(0)
+    }
+}

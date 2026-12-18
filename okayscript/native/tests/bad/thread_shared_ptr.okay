@@ -1,0 +1,10 @@
+module thread_shared_ptr
+import okay.sync
+
+struct Holder {
+    ptr<long> p
+}
+
+function main() {
+    var s = sync.Shared<Holder>(Holder())
+}

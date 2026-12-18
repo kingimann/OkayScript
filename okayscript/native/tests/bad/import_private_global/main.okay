@@ -1,0 +1,6 @@
+module bp4
+import lib
+
+function main() {
+    lib.counter = 5
+}

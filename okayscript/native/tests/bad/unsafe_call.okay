@@ -1,0 +1,11 @@
+module unsafecall
+
+unsafe function poke(ptr<int> p) { *p = 1 }
+
+function main() {
+    int x = 0
+    unsafe {
+        ptr<int> p = &x
+    }
+    poke(0 as ptr<int>)
+}

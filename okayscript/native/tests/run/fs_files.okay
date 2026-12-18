@@ -1,0 +1,163 @@
+module fs_files
+import okay.os
+import okay.fs
+
+// okay.fs on every target (design note 28): whole files, an open File, appending, Stat, folders made, listed (sorted),
+// renamed and removed, and the errors (os.IoError, design note 35), all inside a fresh folder under $OKAY_TEST_DIR (the
+// exit test sets it; else the current folder), which is removed at the end. Each step that can fail runs in its own
+// `try` block, so a failure prints the step and the error in words and the next step goes on. The expected output is
+// the same on linux-x64, linux-arm64 and windows-x64.
+
+function Done(string_view what) {
+    string line = string(what)
+    line.Append(": ok")
+    print(line.AsStr())
+}
+
+function Failed(string_view what, os.IoError e) {
+    string line = string(what)
+    line.Append($": {os.ErrorText(e)}")
+    print(line.AsStr())
+}
+
+function main() {
+    string base = string("")
+    if (!os.Env("OKAY_TEST_DIR", ref base)) {
+        base.Append(".")
+    }
+    string root = fs.Join(base.AsStr(), "okay_fs_files")
+    try { try fs.RemoveAll(root.AsStr()) } catch (os.IoError e) { }  // left over from a run that stopped
+    string deep = fs.Join(root.AsStr(), "a/b/c")
+    try { try fs.MakeDirs(deep.AsStr()); Done("MakeDirs") } catch (os.IoError e) { Failed("MakeDirs", e) }
+    try { try fs.MakeDirs(deep.AsStr()); Done("MakeDirs again") } catch (os.IoError e) { Failed("MakeDirs again", e) }
+    try { try fs.MakeDir(deep.AsStr()); Done("MakeDir existing") } catch (os.IoError e) { Failed("MakeDir existing", e) }
+    string file = fs.Join(root.AsStr(), "a/notes.txt")
+    try { try fs.WriteAll(file.AsStr(), "first line\n"); Done("WriteAll") } catch (os.IoError e) { Failed("WriteAll", e) }
+    try {
+        try fs.Append(file.AsStr(), "second line \u{e9}\n")
+        Done("Append")
+    } catch (os.IoError e) {
+        Failed("Append", e)
+    }
+    string text = fs.ReadAll(file.AsStr()) catch string("(not read)")
+    os.Write(1, text.AsStr())
+    try {
+        fs.Info info = try fs.Stat(file.AsStr())
+        print(info.size)
+        print(info.isDir)
+        print(info.modifiedNs > 1600000000000000000)  // after 2020
+        info = try fs.Stat(deep.AsStr())
+        print(info.isDir)
+        info = try fs.Stat(fs.Join(root.AsStr(), "nothing").AsStr())
+        print(info.size)  // not reached
+    } catch (os.IoError e) {
+        Failed("Stat missing", e)
+    }
+    print(fs.Exists(file.AsStr()))
+    print(fs.IsDir(file.AsStr()))
+
+    // an open File: written in pieces, read back in small reads, closed by its Cleanup
+    string big = fs.Join(root.AsStr(), "big.bin")
+    try {
+        fs.File f = try fs.Create(big.AsStr())
+        for (long i = 0; i < 1000; i++) {
+            string piece = string("")
+            piece.Append($"{i},")
+            try f.Write(piece.AsStr())
+        }
+        print(f.IsOpen())
+    } catch (os.IoError e) {
+        Failed("Create", e)
+    }
+    string all = string("")
+    try {
+        fs.File g = try fs.Open(big.AsStr())
+        long reads = 0
+        while (try g.Read(ref all, 1000) > 0) {
+            reads++
+        }
+        print(reads)
+        try g.Close()
+        try g.Close()
+        Done("Close twice")
+        try g.Read(ref all, 10)
+        print("not reached")
+    } catch (os.IoError e) {
+        Failed("Read closed", e)
+    }
+    print(all.Length())
+    print(all.Slice(0, 20))
+    print(all.Slice(all.Length() - 12, all.Length()))
+    try { try fs.WriteAll(big.AsStr(), "short"); Done("WriteAll shorter") } catch (os.IoError e) { Failed("WriteAll shorter", e) }
+    string again = fs.ReadAll(big.AsStr()) catch string("(not read)")
+    print(again.AsStr())
+
+    // listing: sorted by bytes, without . and ..
+    try {
+        try fs.WriteAll(fs.Join(root.AsStr(), "Zeta.txt").AsStr(), "z")
+        try fs.WriteAll(fs.Join(root.AsStr(), "alpha.txt").AsStr(), "a")
+        try fs.WriteAll(fs.Join(root.AsStr(), "_under").AsStr(), "")
+        List<string> names = try fs.ListDir(root.AsStr())
+        for i in 0..names.Length() {
+            print(names.Get(i).AsStr())
+        }
+    } catch (os.IoError e) {
+        Failed("ListDir", e)
+    }
+    try { try fs.ListDir(file.AsStr()) } catch (os.IoError e) { Failed("ListDir of a file", e) }
+    try { try fs.ListDir(fs.Join(root.AsStr(), "nothing").AsStr()) } catch (os.IoError e) { Failed("ListDir missing", e) }
+    List<string> none = fs.ListDir(deep.AsStr()) catch List<string>()
+    print(none.Length())
+
+    // rename, remove, errors
+    string moved = fs.Join(root.AsStr(), "moved.txt")
+    try { try fs.Rename(file.AsStr(), moved.AsStr()); Done("Rename") } catch (os.IoError e) { Failed("Rename", e) }
+    print(fs.Exists(file.AsStr()))
+    try {
+        try fs.Rename(fs.Join(root.AsStr(), "alpha.txt").AsStr(), moved.AsStr())
+        Done("Rename over")
+    } catch (os.IoError e) {
+        Failed("Rename over", e)
+    }
+    string m = fs.ReadAll(moved.AsStr()) catch string("(not read)")
+    print(m.AsStr())
+    try { try fs.Remove(fs.Join(root.AsStr(), "a").AsStr()) } catch (os.IoError e) { Failed("Remove full folder", e) }
+    try { try fs.Remove(deep.AsStr()); Done("Remove empty folder") } catch (os.IoError e) { Failed("Remove empty folder", e) }
+    try { try fs.Remove(moved.AsStr()); Done("Remove file") } catch (os.IoError e) { Failed("Remove file", e) }
+    try { try fs.Remove(moved.AsStr()) } catch (os.IoError e) { Failed("Remove missing", e) }
+    try { try fs.ReadAll(moved.AsStr()) } catch (os.IoError e) { Failed("ReadAll missing", e) }
+    try { try fs.ReadAll(root.AsStr()) } catch (os.IoError e) { Failed("ReadAll folder", e) }
+    string zero = string("x")
+    zero.PushByte(0)
+    try { try fs.ReadAll(zero.AsStr()) } catch (os.IoError e) { Failed("ReadAll 0 byte", e) }
+    try {
+        try fs.WriteAll(fs.Join(root.AsStr(), "no/such.txt").AsStr(), "x")
+    } catch (os.IoError e) {
+        // the error as a value: match its case
+        match (e) {
+            NotFound => print("WriteAll into missing folder: NotFound")
+            _ => Failed("WriteAll into missing folder", e)
+        }
+    }
+    try { try fs.RemoveAll(root.AsStr()); Done("RemoveAll") } catch (os.IoError e) { Failed("RemoveAll", e) }
+    print(fs.Exists(root.AsStr()))
+
+    // the numbers okay.os.layer gives, as IoErrors
+    match (os.ErrorFromNumber(-11)) {
+        Other(n) => print(n)
+        _ => print("wrong case")
+    }
+    print(os.ErrorText(os.ErrorFromNumber(-11)))
+    print(os.ErrorText(os.ErrorFromNumber(-24)))
+
+    // path text
+    print(fs.FileName("a/b/c.txt"))
+    print(fs.FileName("a/b/"))
+    print(fs.Parent("a/b/c.txt"))
+    print(fs.Parent("c.txt"))
+    print(fs.Parent("/c"))
+    print(fs.Extension("a/b.tar.gz"))
+    print(fs.Extension("a/.profile"))
+    print(fs.Join("", "x").AsStr())
+    print(fs.Join("a/", "x").AsStr())
+}

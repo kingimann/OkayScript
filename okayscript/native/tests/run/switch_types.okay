@@ -1,0 +1,35 @@
+module switchtypes
+
+const BIG = 200
+const unsigned char LOW = 7
+
+function name(unsigned char v) -> string_view {
+    switch (v) {
+        case LOW: return "low"
+        case BIG: return "big"
+        case 255: return "max"
+        case 0, 1: return "tiny"
+    }
+    return "other"
+}
+
+function sign(long v) -> string_view {
+    switch (v) {
+        case -1: return "minus one"
+        case -9223372036854775807 - 1: return "min"
+        case 9223372036854775807: return "max"
+        default: return "?"
+    }
+}
+
+function main() {
+    print(name(7))
+    print(name(200))
+    print(name(255))
+    print(name(1))
+    print(name(8))
+    print(sign(-1))
+    print(sign(-9223372036854775807 - 1))
+    print(sign(9223372036854775807))
+    print(sign(5))
+}

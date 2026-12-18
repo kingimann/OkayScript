@@ -1,0 +1,10 @@
+module thread_spawn_not_call
+import okay.thread
+
+function F() -> long {
+    return 1
+}
+
+function main() {
+    var h = spawn F
+}

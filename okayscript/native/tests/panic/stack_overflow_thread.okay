@@ -1,0 +1,18 @@
+module stack_overflow_thread
+import okay.thread
+
+// The same on a spawned thread: its stack (1 MiB, okay.thread) runs out; the panic says which thread, and its trace
+// ends at the spawned function's call. linux-x64 only (stack_overflow_thread.targets).
+function Deeper(long n) -> long {
+    return Deeper(n + 1) + 1
+}
+
+function Worker(long n) -> long {
+    return Deeper(n)
+}
+
+function main() {
+    print(1)
+    var h = spawn Worker(0)
+    print(h.Join())
+}

@@ -1,0 +1,7 @@
+module tally
+
+public int count = 0
+
+public function bump() {
+    count += 1
+}

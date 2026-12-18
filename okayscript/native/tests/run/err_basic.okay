@@ -1,0 +1,65 @@
+module err_basic
+
+// Typed errors (design note 35), the plain case: a function that `throws` a plain enum, `throw` to fail, `try` to pass
+// an error on, a `try { } catch (E e)` block to handle it, and `match` on the error.
+
+enum DivError {
+    ByZero,
+    Negative,
+}
+
+function Div(long a, long b) -> long throws DivError {
+    if (b == 0) {
+        throw DivError.ByZero
+    }
+    if (a < 0 || b < 0) {
+        throw DivError.Negative
+    }
+    return a / b
+}
+
+// passes the error of Div on: no handling here
+function Mean(long sum, long count) -> long throws DivError {
+    return try Div(sum, count)
+}
+
+function Show(long a, long b) {
+    try {
+        long m = try Mean(a, b)
+        print(m)
+    } catch (DivError e) {
+        match (e) {
+            ByZero => print("by zero")
+            Negative => print("negative")
+        }
+    }
+}
+
+function Works(long a, long b) -> bool {
+    try {
+        try Div(a, b)
+        return true
+    } catch (DivError e) {
+        return false
+    }
+}
+
+function main() {
+    Show(10, 2)        // 5
+    Show(10, 0)        // by zero
+    Show(-10, 2)       // negative
+    Show(7, 7)         // 1
+    print(Works(1, 1)) // true
+    print(Works(1, 0)) // false
+    // statements after a failed `try` in the block are skipped
+    long count = 0
+    for (long i = -2; i <= 2; i++) {
+        try {
+            count = count + try Div(100, i)
+            count = count + 1000
+        } catch (DivError e) {
+            count = count + 1
+        }
+    }
+    print(count)  // -2 and -1: Negative (1 each), 0: ByZero (1), 1: 100 + 1000, 2: 50 + 1000 => 2153
+}

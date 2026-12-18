@@ -1,0 +1,28 @@
+module float_f32_print
+
+// print(float) writes the fewest digits that read back as the same float.
+function main() {
+    float a = 0.1
+    print(a)
+    float one = 1.0
+    float three = 3.0
+    print(one / three)
+    float pi = 3.14159274
+    print(pi)
+    print(16777216.0 as float)
+    float big = 3.4028235e38
+    print(big)
+    float tiny = 1e-45
+    print(tiny)
+    float least = 1.17549435e-38
+    print(least)
+    float x = 0.1
+    float y = 0.2
+    print(x + y)
+    float h = 2.5
+    print(h * 2.0)
+    print(1e10 as float)
+    float w = 0.1
+    double wide = w
+    print(wide)
+}

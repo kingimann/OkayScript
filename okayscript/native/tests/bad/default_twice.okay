@@ -1,0 +1,9 @@
+module b5
+
+function main() {
+    int x = 1
+    switch (x) {
+        default: print(1)
+        default: print(2)
+    }
+}

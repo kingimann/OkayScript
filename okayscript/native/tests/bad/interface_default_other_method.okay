@@ -1,0 +1,18 @@
+module interface_default_other_method
+// A default body cannot call a method that only the struct has.
+interface Counter {
+    function Next(ref this) -> long {
+        return this.Step()
+    }
+}
+struct Ticker : Counter {
+    public long n
+    function Step(ref this) -> long {
+        n += 1
+        return n
+    }
+}
+function main() {
+    Ticker t = Ticker { n = 0 }
+    print(t.Next())
+}

@@ -1,0 +1,83 @@
+module interface_extends
+
+
+// An interface that extends another (design note 2.3): a Solid has Shape's methods and its own; a Solid value can be
+// used where a Shape is wanted, and a struct that implements Solid implements Shape too.
+interface Shape {
+    function Area(this) -> double
+    function Name(this) -> string_view {
+        return "shape"
+    }
+}
+
+interface Solid : Shape {
+    function Volume(this) -> double
+    function Density(this) -> double {
+        return Volume() / Area()        // a default may call the base interface's methods
+    }
+}
+
+interface Labeled : Solid {
+    function Label(this) -> string_view {
+        return Name()
+    }
+}
+
+struct Cube : Labeled {
+    public double s
+    public function Area(this) -> double {
+        return 6.0 * s * s
+    }
+    public function Volume(this) -> double {
+        return s * s * s
+    }
+    public function Name(this) -> string_view {
+        return "cube"
+    }
+}
+
+struct Flat : Shape {
+    public function Area(this) -> double {
+        return 1.0
+    }
+}
+
+function AreaOf(Shape s) -> double {
+    return s.Area()
+}
+
+function Heavy<T: Solid>(T x) -> double {
+    return x.Density() + x.Area()       // a constraint by Solid reaches Shape's methods
+}
+
+function Run() {
+    Cube c = Cube { s = 2.0 }
+    Solid so = c
+    print(so.Volume())
+    print(so.Area())
+    print(so.Density())
+    print(so.Name())
+    Shape sh = so                       // a Solid value as a Shape
+    print(sh.Area())
+    print(AreaOf(c))                    // the struct as Shape directly
+    if (sh is Cube k) {
+        print(k.s)
+    }
+    Labeled lb = Cube { s = 1.0 }
+    print(lb.Label())
+    print(AreaOf(lb))
+    print(Heavy<Cube>(c))
+    List<Shape> all = List<Shape>()
+    all.Push(Flat {})
+    all.Push(c)
+    all.Push(lb)
+    double t = 0.0
+    for i in 0..all.Length() {
+        t = t + all.Get(i).Area()
+    }
+    print(t)                            // 1 + 24 + 6
+}
+
+function main() {
+    Run()
+}

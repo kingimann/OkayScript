@@ -1,0 +1,89 @@
+module class_threads
+import okay.mem
+import okay.sync
+import okay.thread
+
+// A `shareable class` (design note 38) counts its references with atomic operations, so its objects may go to other
+// threads: as a `spawn` argument, through a Channel, inside a Mutex. Its fields must be safe to use from several
+// threads at once (Atomic, Mutex, Channel, numbers set only in Init, other shareable classes).
+shareable class Stats {
+    public sync.Atomic<long> hits
+    public sync.Mutex<List<long>> seen
+    long limit
+
+    public constructor(long l) {
+        limit = l
+        hits = sync.Atomic<long>(0)
+        seen = sync.Mutex<List<long>>(List<long>())
+    }
+    public function Record(long v) {
+        if (v < limit) {
+            hits.Add(1, sync.Order.Relaxed)
+            var g = seen.Lock()
+            g.At().Push(v)
+        }
+    }
+}
+
+shareable class Job {
+    public long from
+    public long to
+    public Stats stats
+    public constructor(long a, long b, Stats s) {
+        from = a
+        to = b
+        stats = s
+    }
+}
+
+function Work(own Job job) -> long {
+    long sum = 0
+    for (long i = job.from; i < job.to; i++) {
+        job.stats.Record(i)
+        sum += i
+    }
+    return sum
+}
+
+shareable class Queue {
+    public sync.Channel<Job> ch
+    public constructor(unsigned long size) {
+        ch = sync.Channel<Job>(size)
+    }
+}
+
+function Drain(own Queue q) -> long {
+    long total = 0
+    Job j = Job(0, 0, Stats(0))
+    while (q.ch.Receive(ref j)) {
+        total += Work(j)
+    }
+    return total
+}
+
+function Run() {
+    Stats stats = Stats(1500)
+    var h1 = spawn Work(Job(0, 1000, stats))
+    var h2 = spawn Work(Job(1000, 2000, stats))
+    long total = h1.Join() + h2.Join()
+    print(total)                       // 0 + 1 + ... + 1999 = 1999000
+    print(stats.hits.Load(sync.Order.SeqCst))  // 1500
+    {
+        var g = stats.seen.Lock()
+        print(g.Get().Length())        // 1500
+    }
+    Queue q = Queue(4)
+    var d = spawn Drain(q)             // the thread holds one count, Run another
+    for (long k = 0; k < 8; k++) {
+        q.ch.Send(Job(k * 10, k * 10 + 10, stats))
+    }
+    q.ch.Close()
+    print(d.Join())                    // 0 + ... + 79 = 3160
+    print(stats.hits.Load(sync.Order.SeqCst))  // 1580
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

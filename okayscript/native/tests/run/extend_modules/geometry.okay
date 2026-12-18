@@ -1,0 +1,17 @@
+module geometry
+
+// A library's types, written without any idea of the interface the program gives them below.
+public struct Rect {
+    public double w
+    public double h
+    public function Area(this) -> double {
+        return w * h
+    }
+}
+
+public class Ring {
+    public double r
+    public constructor(double r0) {
+        r = r0
+    }
+}

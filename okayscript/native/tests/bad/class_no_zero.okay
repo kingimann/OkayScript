@@ -1,0 +1,10 @@
+module class_no_zero
+class Part {
+    long n
+}
+class Machine {
+    Part main
+}
+function main() {
+    Machine m = Machine()
+}

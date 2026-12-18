@@ -1,0 +1,7 @@
+module thread_spawn_method
+import okay.thread
+
+function main() {
+    List<long> l = List<long>()
+    var h = spawn l.Length()
+}

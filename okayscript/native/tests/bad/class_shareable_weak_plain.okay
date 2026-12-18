@@ -1,0 +1,9 @@
+module class_shareable_weak_plain
+class Plain {
+    long v
+}
+shareable class Holder {
+    weak Plain p
+}
+function main() {
+}

@@ -1,0 +1,20 @@
+module global_class_threads
+import okay.thread
+
+// When main ends, its module variables of a class are cleaned up; a thread could still be using one, so a program
+// that starts threads cannot have them yet.
+
+class Game {
+    long score
+}
+
+Game? current
+
+function Work() -> long {
+    return 1
+}
+
+function main() {
+    var h = spawn Work()
+    print(h.Join())
+}

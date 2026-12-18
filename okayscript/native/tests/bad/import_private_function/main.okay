@@ -1,0 +1,7 @@
+module bp1
+import lib
+
+function main() {
+    print(lib.shown())
+    print(lib.hidden())
+}

@@ -1,0 +1,5 @@
+module b12
+
+function main() {
+    char c = '\u{D800}'
+}

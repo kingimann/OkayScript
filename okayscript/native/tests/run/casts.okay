@@ -1,0 +1,18 @@
+module casts
+
+function main() {
+    int x = 300
+    print(x as unsigned char)
+    print(x as signed char)
+    int y = 200
+    print(y as signed char)
+    print(-1 as unsigned int)
+    print(-1 as unsigned long)
+    print((65535 as unsigned short) as short)
+    print(true as int)
+    unsigned int big = 4294967295
+    print(big as long)
+    long neg = -2
+    print(neg as unsigned int)
+    print((long)y * 3)
+}

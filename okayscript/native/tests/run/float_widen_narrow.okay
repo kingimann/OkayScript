@@ -1,0 +1,28 @@
+module float_widen_narrow
+
+function widen(float x) -> double {
+    return x
+}
+
+function show(double v) {
+    print(v)
+}
+
+function main() {
+    float a = 0.1
+    double b = a
+    print(b)
+    show(a)
+    print(widen(a))
+    float e = 0.375
+    double c = 0.25
+    print(e + c)
+    double d = 0.1
+    float narrow = d as float
+    print(narrow)
+    print(0.1 as float as double)
+    print(1e40 as float)
+    print(-1e40 as float)
+    double huge = 1e300
+    print(huge as float)
+}

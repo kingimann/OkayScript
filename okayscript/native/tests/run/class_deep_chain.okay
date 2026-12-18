@@ -1,0 +1,98 @@
+module class_deep_chain
+import okay.mem
+
+// Ending a very long chain of strong references (design note 38.7): a million class objects, each holding the next,
+// and a million Boxes through an enum. The cleanup must not use the machine stack per link, so neither overflows; at
+// the end every object and block has come back.
+
+class Link {
+    long id
+    public Link? next
+    public constructor(long i) {
+        id = i
+    }
+}
+
+// The order is the one nested calls gave: an object's Cleanup, then each object it let go with all of theirs, first
+// field first.
+class Node {
+    long id
+    public Node? left
+    public Node? right
+    public constructor(long i) {
+        id = i
+    }
+    destructor() {
+        print(id)
+    }
+}
+
+enum Tree {
+    Leaf,
+    Fork(long id, Box<Tree> left, Box<Tree> right),
+}
+
+struct Loud {
+    long id
+    public constructor(long i) {
+        id = i
+    }
+    destructor() {
+        print(id)
+    }
+}
+
+enum Shout {
+    Quiet,
+    Say(Loud l, Box<Shout> a, Box<Shout> b),
+}
+
+function Order() {
+    Node n1 = Node(1)
+    Node n2 = Node(2)
+    n2.left = Optional<Node>.Has(Node(4))
+    n2.right = Optional<Node>.Has(Node(5))
+    n1.left = Optional<Node>.Has(n2)
+    n1.right = Optional<Node>.Has(Node(3))
+}                                  // 1 2 4 5 3
+
+function BoxOrder() {
+    Shout s = Shout.Say(Loud(1), Box<Shout>(Shout.Say(Loud(2), Box<Shout>(Shout.Say(Loud(4), Box<Shout>(Shout.Quiet), Box<Shout>(Shout.Quiet))), Box<Shout>(Shout.Quiet))), Box<Shout>(Shout.Say(Loud(3), Box<Shout>(Shout.Quiet), Box<Shout>(Shout.Quiet))))
+}
+
+enum List {
+    End,
+    Cell(long value, Box<List> rest),
+}
+
+function ClassChain(long n) -> long {
+    Link head = Link(0)
+    long i = 1
+    while (i < n) {
+        Link l = Link(i)
+        l.next = Optional<Link>.Has(head)
+        head = l
+        i = i + 1
+    }
+    return mem.LiveObjects()
+}
+
+function BoxChain(long n) -> long {
+    List l = List.End
+    long i = 0
+    while (i < n) {
+        l = List.Cell(i, Box<List>(l))
+        i = i + 1
+    }
+    return mem.LiveBlocks()
+}
+
+function main() {
+    Order()
+    BoxOrder()
+    print(ClassChain(1000000))     // 1000000, then the whole chain ends with `head`
+    print(mem.LiveObjects())       // 0
+    print(BoxChain(1000000) > 0)   // true, then the whole list ends with `l`
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

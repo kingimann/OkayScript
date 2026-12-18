@@ -1,0 +1,30 @@
+module oscalls
+import okay.arch.linux_x64 as sys
+
+// The system calls of okay.arch.linux_x64 that every target has (design note 20): the same results on linux-x64,
+// linux-arm64 (the arm64 numbers) and windows-x64 (kernel32 through the compiler's operating system layer).
+struct Piece {
+    public ptr<unsigned char> base
+    public unsigned long len
+}
+
+struct Two {
+    public Piece a
+    public Piece b
+}
+
+function main() {
+    string_view first = "two pieces"
+    string_view second = " in one writev\n"
+    var parts = Two {
+        a = Piece { base = first.Data(), len = first.Length() },
+        b = Piece { base = second.Data(), len = second.Length() }
+    }
+    unsafe {
+        long n = sys.Syscall3(sys.WRITEV, 1, &parts as long, 2)
+        print(n)                                    // 10 + 15 bytes
+        long bad = sys.Syscall3(sys.WRITE, 99, first.Data() as long, 1)
+        print(bad)                                  // -9: EBADF, no file 99
+        print(sys.Syscall0(sys.GETPID) > 0)
+    }
+}

@@ -1,0 +1,6 @@
+module bu1
+import lib
+
+function main() {
+    print(lib.nothing())
+}

@@ -1,0 +1,5 @@
+module hello
+
+function main() {
+    print("Hello, world!")
+}

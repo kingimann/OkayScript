@@ -1,0 +1,9 @@
+module m
+
+struct P {
+    int x
+    function Set(int v) { x = v }
+}
+
+function main() {
+}

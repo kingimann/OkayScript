@@ -1,0 +1,95 @@
+module dowhile
+
+// do <body> while (condition): the body runs once before the condition is first tested.
+int calls = 0
+function tick(bool v) -> bool {
+    calls += 1
+    return v
+}
+
+function digits(long v) -> long {
+    long n = v
+    long count = 0
+    do {
+        count += 1
+        n = n / 10
+    } while (n != 0)          // 0 still has one digit
+    return count
+}
+
+function main() {
+    // Runs once although the condition is false from the start.
+    int a = 10
+    do {
+        print(a)
+        a += 1
+    } while (a < 5)
+    print(a)
+
+    // A counted loop.
+    int sum = 0
+    int i = 0
+    do {
+        sum += i
+        i++
+    } while (i <= 10)
+    print(sum)
+
+    // continue goes to the condition; break leaves.
+    int j = 0
+    int odd = 0
+    do {
+        j++
+        if (j % 2 == 0) {
+            continue
+        }
+        if (j > 9) {
+            break
+        }
+        odd += j
+    } while (j < 100)
+    print(odd)
+    print(j)
+
+    // The condition is tested after every round, once per round.
+    int k = 0
+    do {
+        k++
+    } while (tick(k < 3))
+    print(calls)
+
+    // A single statement body.
+    int m = 0
+    do m += 7 while (m < 20)
+    print(m)
+
+    // A variable first set inside the body is set after the loop.
+    long last
+    long n = 0
+    do {
+        last = n * n
+        n++
+    } while (n < 4)
+    print(last)
+
+    print(digits(0))
+    print(digits(7))
+    print(digits(12345))
+    print(digits(-9876543210))
+
+    // A nested loop with break only leaving the inner one.
+    int rounds = 0
+    int outer = 0
+    do {
+        int inner = 0
+        do {
+            inner++
+            rounds++
+            if (inner == 2) {
+                break
+            }
+        } while (true)
+        outer++
+    } while (outer < 3)
+    print(rounds)
+}

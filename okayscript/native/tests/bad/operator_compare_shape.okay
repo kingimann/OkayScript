@@ -1,0 +1,9 @@
+module operator_compare_shape
+struct P {
+    public int x
+    function Compare(this, P o) -> bool { return x < o.x }
+}
+function main() {
+    P a = P { x = 1 }
+    print(a < a)
+}

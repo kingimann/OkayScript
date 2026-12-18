@@ -1,0 +1,13 @@
+module thread_guard_return
+import okay.sync
+
+// A Guard returned from the function that locked would outlive its Mutex (here a local one): refused.
+function Get() -> sync.Guard<long> {
+    var m = sync.Mutex<long>(5)
+    return m.Lock()
+}
+
+function main() {
+    var g = Get()
+    print(g.Get())
+}

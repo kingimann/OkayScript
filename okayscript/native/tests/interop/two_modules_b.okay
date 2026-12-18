@@ -1,0 +1,9 @@
+module two_modules_b
+
+
+unsigned long calls = 0
+export "C" function okay_second(unsigned long n) -> unsigned long {
+    calls += 10
+    print(n *% 3)
+    return calls
+}

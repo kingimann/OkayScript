@@ -1,0 +1,16 @@
+module memo
+
+long[60] memo
+
+function fib(int n) -> long {
+    if (n < 2) { return n }
+    if (memo[n] != 0) { return memo[n] }
+    long r = fib(n - 1) + fib(n - 2)
+    memo[n] = r
+    return r
+}
+
+function main() {
+    print(fib(50))
+    print(fib(59))
+}

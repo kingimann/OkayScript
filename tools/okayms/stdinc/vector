@@ -1,0 +1,290 @@
+// okay-ms own standard header: std::vector, written from ISO/IEC 14882 [vector] (a contiguous sequence that grows
+// by doubling). Own minimal version: an allocator argument is accepted (Round 32: FbxReader.hpp's
+// vector<uint8_t, UninitAllocator<uint8_t>>) but not used: storage always comes from malloc, and resize() value-initializes
+// the new elements whatever the allocator's construct() does. No exceptions (an allocation failure is not checked),
+// iterators are pointers, initializer_list and move construction are supported, emplace_back (no emplace). Storage comes from the global malloc and free
+// (see <cstdlib>); elements are made with placement new and destroyed with an explicit destructor call.
+#pragma once
+#include <cstddef>
+#include <cstdlib>
+#include <initializer_list>
+#include <new>
+#include <type_traits>
+#include <utility>
+#include <iterator>
+namespace std {
+template <typename T, typename Alloc = allocator<T> >
+class vector {
+    T* data_;
+    size_t size_;
+    size_t cap_;
+
+    void grow_to(size_t want) {
+        if (want <= cap_) return;
+        size_t cap = cap_ == 0 ? 4 : cap_;
+        while (cap < want) cap = cap * 2;
+        T* fresh = (T*)::operator new(cap * sizeof(T));
+        for (size_t i = 0; i < size_; ++i) {
+            new (fresh + i) T(std::move(data_[i]));
+            data_[i].~T();
+        }
+        if (data_) ::operator delete(data_);
+        data_ = fresh;
+        cap_ = cap;
+    }
+
+public:
+    typedef T value_type;
+    typedef Alloc allocator_type;
+    Alloc get_allocator() const { return Alloc(); }
+    typedef size_t size_type;
+    typedef T* iterator;
+    typedef const T* const_iterator;
+
+    vector() : data_(0), size_(0), cap_(0) {}
+    explicit vector(size_t n) : data_(0), size_(0), cap_(0) { resize(n); }
+    vector(size_t n, const T& value) : data_(0), size_(0), cap_(0) { resize(n, value); }
+    vector(const vector& other) : data_(0), size_(0), cap_(0) {
+        grow_to(other.size_);
+        for (size_t i = 0; i < other.size_; ++i) new (data_ + i) T(other.data_[i]);
+        size_ = other.size_;
+    }
+    vector(vector&& other) : data_(other.data_), size_(other.size_), cap_(other.cap_) {
+        other.data_ = 0;
+        other.size_ = 0;
+        other.cap_ = 0;
+    }
+    // The elements of [first, last) for any input iterator ([sequence.reqmts] 4); two numbers are a count and a value
+    // (the standard asks the same of an argument that is not an iterator).
+    template <typename It>
+    vector(It first, It last) : data_(0), size_(0), cap_(0) {
+        assign(first, last);
+    }
+    vector(initializer_list<T> list) : data_(0), size_(0), cap_(0) {
+        grow_to(list.size());
+        for (size_t i = 0; i < list.size(); ++i) new (data_ + i) T(list.begin()[i]);
+        size_ = list.size();
+    }
+    ~vector() {
+        clear();
+        if (data_) ::operator delete(data_);
+    }
+    vector& operator=(const vector& other) {
+        if (this == &other) return *this;
+        clear();
+        grow_to(other.size_);
+        for (size_t i = 0; i < other.size_; ++i) new (data_ + i) T(other.data_[i]);
+        size_ = other.size_;
+        return *this;
+    }
+    vector& operator=(vector&& other) {
+        if (this == &other) return *this;
+        clear();
+        if (data_) ::operator delete(data_);
+        data_ = other.data_;
+        size_ = other.size_;
+        cap_ = other.cap_;
+        other.data_ = 0;
+        other.size_ = 0;
+        other.cap_ = 0;
+        return *this;
+    }
+    vector& operator=(initializer_list<T> list) {
+        clear();
+        grow_to(list.size());
+        for (size_t i = 0; i < list.size(); ++i) new (data_ + i) T(list.begin()[i]);
+        size_ = list.size();
+        return *this;
+    }
+
+    bool operator==(const vector& o) const {
+        if (size_ != o.size_) return false;
+        for (size_t i = 0; i < size_; ++i)
+            if (!(data_[i] == o.data_[i])) return false;
+        return true;
+    }
+    bool operator!=(const vector& o) const { return !(*this == o); }
+    // < > <= >= ([vector.syn], [container.opt.reqmts]: lexicographical_compare; Round 33, Layout.cpp's keys[a] < keys[b]
+    // of vector<pair<int, int>>): the first unequal element decides, else the shorter vector is less.
+    bool operator<(const vector& o) const {
+        const size_t n = size_ < o.size_ ? size_ : o.size_;
+        for (size_t i = 0; i < n; ++i) {
+            if (data_[i] < o.data_[i]) return true;
+            if (o.data_[i] < data_[i]) return false;
+        }
+        return size_ < o.size_;
+    }
+    bool operator>(const vector& o) const { return o < *this; }
+    bool operator<=(const vector& o) const { return !(o < *this); }
+    bool operator>=(const vector& o) const { return !(*this < o); }
+    size_t size() const { return size_; }
+    size_t capacity() const { return cap_; }
+    bool empty() const { return size_ == 0; }
+    T& operator[](size_t i) { return data_[i]; }
+    const T& operator[](size_t i) const { return data_[i]; }
+    T& at(size_t i) { return data_[i]; }
+    const T& at(size_t i) const { return data_[i]; }
+    T& front() { return data_[0]; }
+    const T& front() const { return data_[0]; }
+    T& back() { return data_[size_ - 1]; }
+    const T& back() const { return data_[size_ - 1]; }
+    T* data() { return data_; }
+    const T* data() const { return data_; }
+    T* begin() { return data_; }
+    const T* begin() const { return data_; }
+    T* end() { return data_ + size_; }
+    const T* end() const { return data_ + size_; }
+    std::reverse_iterator<T*> rbegin() { return std::reverse_iterator<T*>(data_ + size_); }
+    std::reverse_iterator<const T*> rbegin() const { return std::reverse_iterator<const T*>(data_ + size_); }
+    std::reverse_iterator<T*> rend() { return std::reverse_iterator<T*>(data_); }
+    std::reverse_iterator<const T*> rend() const { return std::reverse_iterator<const T*>(data_); }
+
+    void reserve(size_t n) { grow_to(n); }
+    // shrink_to_fit ([vector.capacity] 8; Round 32, FbxReader.cpp): the storage is made exactly size() long (the
+    // standard makes it a non-binding request; here it is always done). An empty vector frees its storage.
+    void shrink_to_fit() {
+        if (cap_ == size_) return;
+        T* fresh = size_ == 0 ? (T*)0 : (T*)::operator new(size_ * sizeof(T));
+        for (size_t i = 0; i < size_; ++i) {
+            new (fresh + i) T(std::move(data_[i]));
+            data_[i].~T();
+        }
+        if (data_) ::operator delete(data_);
+        data_ = fresh;
+        cap_ = size_;
+    }
+    void push_back(const T& value) {
+        if (size_ == cap_) {
+            // `value` may live inside this vector: copy it before the storage moves.
+            T copy(value);
+            grow_to(size_ + 1);
+            new (data_ + size_) T(copy);
+        } else {
+            new (data_ + size_) T(value);
+        }
+        ++size_;
+    }
+    void push_back(T&& value) {
+        if (size_ == cap_) {
+            T moved(std::move(value));
+            grow_to(size_ + 1);
+            new (data_ + size_) T(std::move(moved));
+        } else {
+            new (data_ + size_) T(std::move(value));
+        }
+        ++size_;
+    }
+    // emplace_back ([sequence.reqmts]): the element is made in place from the arguments. The arguments are passed on as
+    // they are written (own version: lvalues, no std::forward of each one); an argument that refers into this vector
+    // must not be used when the storage has to grow.
+    template <typename... A>
+    T& emplace_back(A&&... args) {
+        if (size_ == cap_) grow_to(size_ + 1);
+        new (data_ + size_) T(args...);
+        ++size_;
+        return data_[size_ - 1];
+    }
+    void pop_back() {
+        --size_;
+        data_[size_].~T();
+    }
+    void clear() {
+        for (size_t i = size_; i > 0; --i) data_[i - 1].~T();
+        size_ = 0;
+    }
+    void resize(size_t n, const T& value) {
+        if (n < size_) {
+            while (size_ > n) pop_back();
+            return;
+        }
+        T copy(value);
+        grow_to(n);
+        while (size_ < n) {
+            new (data_ + size_) T(copy);
+            ++size_;
+        }
+    }
+    void resize(size_t n) {
+        T zero = T();
+        resize(n, zero);
+    }
+    void assign(size_t n, const T& value) {
+        clear();
+        resize(n, value);
+    }
+    template <typename It>
+    void assign(It first, It last) {
+        clear();
+        if constexpr (is_arithmetic<It>::value) {
+            resize((size_t)first, (T)last);
+        } else {
+            for (; first != last; ++first) push_back(*first);
+        }
+    }
+    T* insert(T* pos, const T& value) {
+        const size_t at = (size_t)(pos - data_);
+        T copy(value);
+        grow_to(size_ + 1);
+        if (at == size_) {
+            new (data_ + size_) T(copy);
+        } else {
+            new (data_ + size_) T(data_[size_ - 1]);
+            for (size_t i = size_ - 1; i > at; --i) data_[i] = data_[i - 1];
+            data_[at] = copy;
+        }
+        ++size_;
+        return data_ + at;
+    }
+    T* insert(T* pos, const T* first, const T* last) {
+        // [first, last) must not point into this vector (the standard says the same).
+        const size_t at = (size_t)(pos - data_);
+        const size_t n = (size_t)(last - first);
+        grow_to(size_ + n);
+        pos = data_ + at;
+        for (size_t k = 0; k < n; ++k) new (data_ + size_ + k) T(first[k]);
+        for (size_t i = size_; i > at; --i) data_[i - 1 + n] = data_[i - 1];
+        for (size_t k = 0; k < n; ++k) data_[at + k] = first[k];
+        size_ += n;
+        return data_ + at;
+    }
+    // Any other pair of input iterators ([sequence.reqmts] 4.3, a.insert(p, i, j); Round 37, Packet.hpp's
+    // `m_data.insert(m_data.end(), s.begin(), s.end())` of a string's chars into a vector<uint8_t>): each element is
+    // made from *it. Two integers are a count and a value, as for assign.
+    template <typename It>
+    T* insert(T* pos, It first, It last) {
+        if constexpr (is_arithmetic<It>::value) {
+            return insert(pos, (size_t)first, (T)last);
+        } else {
+            const size_t at = (size_t)(pos - data_);
+            vector<T> items;
+            for (; first != last; ++first) items.push_back(T(*first));
+            if (items.size() == 0) return data_ + at;
+            return insert(data_ + at, (const T*)items.data(), (const T*)items.data() + items.size());
+        }
+    }
+    T* insert(T* pos, initializer_list<T> list) { return insert(pos, list.begin(), list.end()); }
+    T* insert(T* pos, size_t n, const T& value) {
+        const size_t at = (size_t)(pos - data_);
+        for (size_t k = 0; k < n; ++k) insert(data_ + at + k, value);
+        return data_ + at;
+    }
+    T* erase(T* pos) {
+        const size_t at = (size_t)(pos - data_);
+        for (size_t i = at; i + 1 < size_; ++i) data_[i] = std::move(data_[i + 1]);
+        pop_back();
+        return data_ + at;
+    }
+    T* erase(T* first, T* last) {
+        const size_t a = (size_t)(first - data_);
+        const size_t n = (size_t)(last - first);
+        for (size_t i = a; i + n < size_; ++i) data_[i] = std::move(data_[i + n]);
+        for (size_t k = 0; k < n; ++k) pop_back();
+        return data_ + a;
+    }
+    void swap(vector& other) {
+        T* d = data_; data_ = other.data_; other.data_ = d;
+        size_t s = size_; size_ = other.size_; other.size_ = s;
+        size_t c = cap_; cap_ = other.cap_; other.cap_ = c;
+    }
+};
+}

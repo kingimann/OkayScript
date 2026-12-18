@@ -1,0 +1,9 @@
+module p5
+
+function main() {
+    int[6] a
+    int lo = 4
+    int hi = 2
+    int[] s = a[lo..hi]
+    print(s.length)
+}

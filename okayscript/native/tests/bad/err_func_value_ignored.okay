@@ -1,0 +1,9 @@
+module err_func_value_ignored
+// A call through a throwing function value must say what happens to the error (OS2090).
+enum E {
+    Fail,
+}
+function Use((long) => long throws E f) {
+    print(f(1))
+}
+function main() {}

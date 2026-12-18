@@ -1,0 +1,5 @@
+module b10
+
+function main() {
+    char c = 'ab'
+}

@@ -1,0 +1,64 @@
+module dispatch_bench
+import okay.math
+
+
+// Comparative test (section 22, 32): the same work as dispatch_bench.cpp, same checksums. Calls through an interface
+// (a List of shapes of three kinds, each asked for its area and grown, 2,000 times over 3,000 shapes) and through
+// function values (a lambda passed to a function that applies it 15,000,000 times, and a named function the same way).
+// Our own code.
+
+interface Shape {
+    function Area(this) -> double
+    function Grow(ref this, double by)
+}
+struct Circle : Shape {
+    public double r
+    public function Area(this) -> double { return 3.25 * r * r }
+    public function Grow(ref this, double by) { r = r + by }
+}
+struct Rect : Shape {
+    public double w
+    public double h
+    public function Area(this) -> double { return w * h }
+    public function Grow(ref this, double by) { w = w + by }
+}
+struct Tri : Shape {
+    public double b
+    public double h
+    public function Area(this) -> double { return 0.5 * b * h }
+    public function Grow(ref this, double by) { h = h + by }
+}
+
+function Fold((unsigned long, unsigned long) => unsigned long f, unsigned long n) -> unsigned long {
+    unsigned long acc = 1
+    for (unsigned long i = 0; i < n; i++) {
+        acc = f(acc, i)
+    }
+    return acc
+}
+function Step(unsigned long acc, unsigned long i) -> unsigned long { return (acc *% 31) +% (i ^ (acc >> 7)) }
+
+function main() {
+    List<Shape> shapes = List<Shape>()
+    for (unsigned long i = 0; i < 3000; i++) {
+        double x = (i % 10) as double * 0.1 + 0.5
+        if (i % 3 == 0) {
+            shapes.Push(Circle { r = x })
+        } else if (i % 3 == 1) {
+            shapes.Push(Rect { w = x, h = 2.0 })
+        } else {
+            shapes.Push(Tri { b = 3.0, h = x })
+        }
+    }
+    double total = 0.0
+    for (unsigned long round = 0; round < 2000; round++) {
+        for (unsigned long i = 0; i < shapes.Length(); i++) {
+            total = total + shapes[i].Area()
+            shapes.At(i).Grow(0.0001)
+        }
+    }
+    print(math.Bits(total))
+    unsigned long k = 5
+    print(Fold((acc, i) => ((acc ^ (i * k)) +% (acc >> 3)), 15000000))
+    print(Fold(Step, 15000000))
+}

@@ -1,0 +1,11 @@
+module m
+
+struct P {
+    public int x
+    public function Add(int k) -> int { return x + k }
+}
+
+function main() {
+    var p = P { x = 1 }
+    print(p.Add())
+}

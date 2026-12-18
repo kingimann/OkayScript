@@ -1,0 +1,30 @@
+module primes
+
+function isPrime(int n) -> bool {
+    if (n < 2) { return false }
+    int d = 2
+    while (d * d <= n) {
+        if (n % d == 0) { return false }
+        d++
+    }
+    return true
+}
+
+function main() {
+    int shown = 0
+    int n = 2
+    while (shown < 10) {
+        if (isPrime(n)) {
+            print(n)
+            shown++
+        }
+        n++
+    }
+    int count = 0
+    int k = 0
+    while (k < 10000) {
+        if (isPrime(k)) { count++ }
+        k++
+    }
+    print(count)
+}

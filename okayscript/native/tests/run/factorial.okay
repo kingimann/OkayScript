@@ -1,0 +1,18 @@
+module factorial
+
+function fact(long n) -> long {
+    if (n <= 1) { return 1 }
+    return n * fact(n - 1)
+}
+
+function factU(unsigned long n) -> unsigned long {
+    if (n == 0) { return 1 }
+    return n * factU(n - 1)
+}
+
+function main() {
+    print(fact(10))
+    print(fact(20))
+    print(factU(20))
+    print(factU(21))   // wraps: 21! mod 2^64
+}

@@ -1,0 +1,5 @@
+module export_str_param
+
+export "C" function count(string_view s) -> unsigned long { return s.length }
+
+function main() {}

@@ -1,0 +1,9 @@
+module p3
+
+function main() {
+    int[6] a
+    int[] s = a[1..4]
+    unsigned long n = 3
+    print(s.length)
+    print(s[n])
+}

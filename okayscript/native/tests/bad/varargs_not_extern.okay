@@ -1,0 +1,10 @@
+module varargs_not_extern
+
+// `...` is only for a C function declared with extern "C" (design note 40).
+function Sum(int first, ...) -> int {
+    return first
+}
+
+function main() {
+    print(Sum(1))
+}

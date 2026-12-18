@@ -1,0 +1,1 @@
+bad/math_sqrt_of_int.okay:6:21: error OS2002: `math.Sqrt` takes float or double, found int

@@ -1,0 +1,14 @@
+module move_out_of_foreach
+
+// A `foreach` item is lent from the array: it cannot move out.
+
+function Take(own Box<int> b) {
+    print(b.Get())
+}
+
+function main() {
+    Box<int>[2] boxes = [Box<int>(1), Box<int>(2)]
+    foreach (b in boxes) {
+        Take(own b)
+    }
+}

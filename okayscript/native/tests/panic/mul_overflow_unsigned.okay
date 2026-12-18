@@ -1,0 +1,7 @@
+module p14
+
+function main() {
+    unsigned long a = 4294967296
+    unsigned long b = 4294967297
+    print(a * b)
+}

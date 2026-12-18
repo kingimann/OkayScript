@@ -1,0 +1,7 @@
+module assignparam
+
+function f(int n) {
+    n = 1
+}
+
+function main() { f(2) }

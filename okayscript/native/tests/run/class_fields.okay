@@ -1,0 +1,65 @@
+module class_fields
+import okay.mem
+
+// Class fields (design note 38): starting values, owned values (string, List) inside an object, structs inside an
+// object, an optional reference to another object, and fields read and changed through any reference.
+struct Pos {
+    public double x
+    public double y
+}
+
+class Tag {
+    public string text
+    public constructor(string_view s) {
+        text = string(s)
+    }
+}
+
+class Thing {
+    public string name = string("thing")
+    public Pos at
+    public long[3] marks
+    public Tag tag = Tag("none")
+    public Thing? next
+    public List<string> notes
+
+    public constructor(double x) {
+        at.x = x
+    }
+}
+
+function Rename(Thing t, string_view s) {
+    t.name = string(s)           // a field of an object is changed through any reference
+}
+
+function Run() {
+    Thing a = Thing(1.5)
+    print(a.name.Length())       // 5
+    print(a.at.x + a.at.y)       // 1.5
+    a.marks[1] = 7
+    a.notes.Push(string("one"))
+    a.notes.Push(string("two"))
+    Thing b = Thing(2.0)
+    b.next = Optional<Thing>.Has(a)
+    Rename(b, "second")
+    print(b.name.Length())       // 6
+    match (b.next) {
+        Has(n) => {
+            print(n.marks[1])    // 7
+            print(n.notes.Get(1).Length())  // 3
+        }
+        None => print("none")
+    }
+    b.tag = Tag("tagged")
+    print(b.tag.text.Length())   // 6
+    a.tag = b.tag                // one Tag shared by both
+    b.tag.text.Append("!")
+    print(a.tag.text.Length())   // 7
+    print(mem.LiveObjects())     // a, b, the shared tag: 3 (both "none" tags ended)
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

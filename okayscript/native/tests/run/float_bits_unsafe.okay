@@ -1,0 +1,19 @@
+module float_bits_unsafe
+
+function main() {
+    double one = 1.0
+    float fone = 1.0
+    double neg = -2.0
+    double z = 0.0
+    double nz = -z
+    unsafe {
+        print((&one as ptr<unsigned long>)[0])
+        print((&fone as ptr<unsigned int>)[0])
+        print((&neg as ptr<unsigned long>)[0])
+        print((&nz as ptr<unsigned long>)[0])
+        unsigned long bits = 4611686018427387904
+        print((&bits as ptr<double>)[0])
+        unsigned int fbits = 1078530011
+        print((&fbits as ptr<float>)[0])
+    }
+}

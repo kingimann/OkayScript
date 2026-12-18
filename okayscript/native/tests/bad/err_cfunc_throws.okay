@@ -1,0 +1,7 @@
+module err_cfunc_throws
+// A C function pointer cannot throw.
+enum E {
+    Fail,
+}
+function Use(extern "C" (long) => long throws E f) {}
+function main() {}

@@ -1,0 +1,11 @@
+module armcomputed
+import okay.arch.linux_x64 as sys
+
+// On linux-arm64 the number is turned into the arm64 one while compiling, so it must be known then.
+function main() {
+    long n = 1
+    string_view msg = "hi\n"
+    unsafe {
+        sys.Syscall3(n, 1, msg.Data() as long, 3)
+    }
+}

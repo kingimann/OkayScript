@@ -1,0 +1,43 @@
+module float_functions
+
+function square(double x) -> double {
+    return x * x
+}
+
+function half(float x) -> float {
+    return x / 2.0
+}
+
+function power(double base, int exp) -> double {
+    double r = 1.0
+    for i in 0..exp {
+        r *= base
+    }
+    return r
+}
+
+function fact(int n) -> double {
+    if (n <= 1) {
+        return 1.0
+    }
+    return (n as double) * fact(n - 1)
+}
+
+function mixed(int a, double b, unsigned char c, float d) -> double {
+    return (a as double) + b + (c as double) + d
+}
+
+function bigger(double a, double b) -> bool {
+    return a > b
+}
+
+function main() {
+    print(square(1.5))
+    print(half(5.0))
+    print(power(1.5, 10))
+    print(fact(20))
+    print(fact(10))
+    print(mixed(1, 2.5, 3, 0.25))
+    print(bigger(2.5, 1.5))
+    print(bigger(square(1.5), 3.0))
+}

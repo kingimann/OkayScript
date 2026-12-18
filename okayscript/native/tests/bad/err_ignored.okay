@@ -1,0 +1,15 @@
+module err_ignored
+
+// A call of a function that throws, with nothing done about its error: refused (OS2090, design note 35).
+enum E {
+    Fail,
+}
+
+function Get() -> int throws E {
+    return 1
+}
+
+function main() {
+    int v = Get()
+    print(v)
+}

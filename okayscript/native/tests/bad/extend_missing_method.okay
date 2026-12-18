@@ -1,0 +1,11 @@
+module extend_missing_method
+// An interface added by `extend` still needs all its methods.
+interface Shape {
+    function Area(this) -> double
+}
+struct S {
+    long x
+}
+extend S : Shape {
+}
+function main() {}

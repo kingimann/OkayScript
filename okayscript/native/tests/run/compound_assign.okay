@@ -1,0 +1,26 @@
+module compound
+
+struct Box { public int v }
+
+function main() {
+    int x = 10
+    x += 5
+    x -= 3
+    x *= 4
+    x /= 6
+    x %= 5
+    print(x)
+    var b = Box { v = 7 }
+    b.v *= 3
+    b.v++
+    print(b.v)
+    unsigned char u = 0
+    u--
+    print(u)
+    unsafe {
+        ptr<int> p = &b.v
+        *p -= 2
+        (*p)++
+    }
+    print(b.v)
+}

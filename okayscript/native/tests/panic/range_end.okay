@@ -1,0 +1,8 @@
+module p4
+
+function main() {
+    int[6] a
+    int n = 9
+    int[] s = a[1..n]
+    print(s.length)
+}

@@ -1,0 +1,1100 @@
+module okay.os.layer
+import okay.arch.linux_x64 as sys
+
+// The operating system layer for Linux (linux-x64 and linux-arm64), design note 8 and 28. okay.os and okay.fs import
+// `okay.os.layer`; the compiler gives them this file for a Linux target and okay/os/windows.okay for windows-x64. Both
+// files have the same public functions with the same meaning, so nothing above them names an OS.
+// Every call goes through okay.arch.linux_x64 with a Linux x86-64 number; the compiler turns it into the arm64 number of
+// the same call (the one table, okayscript/native/src/Target.cpp). Calls arm64 does not have are not used (fork, dup2,
+// renameat, stat): clone with SIGCHLD, dup3, renameat2 and statx do the same on both. Flags whose values differ between
+// the two (O_DIRECTORY) are not used either.
+// A failure is the Linux error number made negative (-2 no such file or folder, -13 permission denied, -17 exists,
+// -20 not a folder, -21 a folder, -22 invalid, -39 folder not empty). These numbers stay inside the standard library:
+// okay.os and okay.fs turn them into okay.os.IoError (os.ErrorFromNumber) and throw it (design note 35).
+// Our own code, written from the Linux man pages of the calls named below and the System V AMD64 ABI (3.4.1: the
+// process stack at entry, argc, argv, 0, the environment, 0).
+
+const long kAtCwd = -100        // AT_FDCWD: a relative path is from the current folder
+const long kCloexec = 524288    // O_CLOEXEC: not passed on to a program this one starts
+
+// `path` and a 0 byte, as the calls want it; false when the path holds a 0 byte (it would be cut short there).
+function CPath(string_view path, ref string out) -> bool {
+    for (unsigned long i = 0; i < path.length; i++) {
+        if (path[i] == 0) {
+            return false
+        }
+    }
+    out.Append(path)
+    out.PushByte(0)
+    return true
+}
+
+// The bytes at p up to the 0 byte.
+unsafe function AppendCString(ref string out, ptr<unsigned char> p) {
+    unsigned long n = 0
+    while (p[n] != 0) {
+        n++
+    }
+    out.AppendBytes(p, n)
+}
+
+// ---- the process
+
+// '/' separates folders; on Linux '\' is a byte of a name like any other.
+public function IsSeparator(unsigned char c) -> bool {
+    return c == 47
+}
+
+// argc and argv from the start code (okay.arch.linux_x64's ProcessArgs), or 0 in an object linked into a C or C++
+// program (its main is the host's).
+unsafe function Argv(ref unsigned long count) -> ptr<unsigned long> {
+    ptr<unsigned long> args = sys.ProcessArgs()
+    if ((args as unsigned long) == 0) {
+        count = 0
+        return 0 as ptr<unsigned long>
+    }
+    count = args[0]
+    return args[1] as ptr<unsigned long>
+}
+
+// The command-line arguments, [0] the program as it was started.
+public function Args() -> List<string> {
+    List<string> out = List<string>()
+    unsafe {
+        unsigned long count = 0
+        ptr<unsigned long> argv = Argv(ref count)
+        for i in 0..count {
+            string one = string("")
+            AppendCString(ref one, argv[i] as ptr<unsigned char>)
+            out.Push(one)
+        }
+    }
+    return out
+}
+
+// The environment: the 0-ended list of "NAME=value" texts just after argv's 0 (System V ABI 3.4.1).
+unsafe function Envp() -> ptr<unsigned long> {
+    unsigned long count = 0
+    ptr<unsigned long> argv = Argv(ref count)
+    if ((argv as unsigned long) == 0) {
+        return 0 as ptr<unsigned long>
+    }
+    return argv + (count + 1)  // pointer arithmetic counts u64s
+}
+
+// Every "NAME=value" of the environment, in its order (the program's own copy once SetEnv or UnsetEnv changed it).
+public function Environment() -> List<string> {
+    List<string> out = List<string>()
+    unsafe {
+        if (sys.AtomicLoad(&envTable) != 0) {
+            LockEnv()
+            ptr<List<string>> t = envTable as ptr<List<string>>
+            for i in 0..t[0].Length() {
+                out.Push(string(t[0].Get(i).AsStr()))
+            }
+            UnlockEnv()
+            return out
+        }
+    }
+    return StartEnvironment()
+}
+
+// The environment the program was started with.
+function StartEnvironment() -> List<string> {
+    List<string> out = List<string>()
+    unsafe {
+        ptr<unsigned long> env = Envp()
+        if ((env as unsigned long) != 0) {
+            unsigned long i = 0
+            while (env[i] != 0) {
+                string one = string("")
+                AppendCString(ref one, env[i] as ptr<unsigned char>)
+                out.Push(one)
+                i++
+            }
+        }
+    }
+    return out
+}
+
+// The value of the environment variable `name` (names are case-sensitive on Linux) appended to `out`; false when
+// there is none.
+public function Env(string_view name, ref string out) -> bool {
+    unsafe {
+        if (sys.AtomicLoad(&envTable) != 0) {
+            LockEnv()
+            ptr<List<string>> t = envTable as ptr<List<string>>
+            long at = FindVar(t[0], name)
+            if (at >= 0) {
+                string_view entry = t[0].Get(at as unsigned long).AsStr()
+                out.Append(entry[name.length + 1..entry.length])
+            }
+            UnlockEnv()
+            return at >= 0
+        }
+        ptr<unsigned long> env = Envp()
+        if ((env as unsigned long) == 0) {
+            return false
+        }
+        unsigned long i = 0
+        while (env[i] != 0) {
+            ptr<unsigned char> p = env[i] as ptr<unsigned char>
+            unsigned long k = 0
+            while (k < name.length && p[k] != 0 && p[k] == name[k]) {
+                k++
+            }
+            if (k == name.length && p[k] == 61) {  // '='
+                AppendCString(ref out, p + k + 1)
+                return true
+            }
+            i++
+        }
+    }
+    return false
+}
+
+// ---- environment changes (2026-12-05). Linux keeps no environment for a program after it starts (there is no C
+// library here): the start stack holds the one it was given (System V ABI 3.4.1). The first SetEnv or UnsetEnv copies
+// it into a List<string> of "NAME=value" texts on the heap (envTable, its address); from then on Env, Environment and
+// Run (the environment a started program gets, execve's envp) use that copy. A spin lock (envLock, 0 free, 1 held,
+// with sched_yield while waiting) keeps threads that read and change it apart; it is held only while the list is read
+// or changed, never across a system call that waits.
+
+unsigned long envTable = 0
+unsigned int envLock = 0
+
+unsafe function LockEnv() {
+    while (sys.AtomicCompareExchange(&envLock, 0, 1) != 0) {
+        sys.Syscall0(sys.SCHED_YIELD)
+    }
+}
+
+unsafe function UnlockEnv() {
+    sys.AtomicStoreRelease(&envLock, 0)
+}
+
+// Where "NAME=..." for `name` is in `list` (names compared exactly, as Linux does), or -1. Public for okay.process,
+// which makes a started program's environment with it (the Windows file compares names without case).
+public function FindVar(List<string> list, string_view name) -> long {
+    for i in 0..list.Length() {
+        string_view e = list.Get(i).AsStr()
+        if (e.length > name.length && e[name.length] == 61 && e[0..name.length] == name) {
+            return i as long
+        }
+    }
+    return -1
+}
+
+// Can `name` be the name of a variable, and `value` its value? Not empty, no '=' in the name, no 0 byte in either.
+public function ValidVar(string_view name, string_view value) -> bool {
+    if (name.length == 0) {
+        return false
+    }
+    for (unsigned long i = 0; i < name.length; i++) {
+        if (name[i] == 61 || name[i] == 0) {
+            return false
+        }
+    }
+    for (unsigned long i = 0; i < value.length; i++) {
+        if (value[i] == 0) {
+            return false
+        }
+    }
+    return true
+}
+
+// The program's own copy of the environment (made from the start environment the first time); envLock is held.
+unsafe function Table() -> ptr<List<string>> {
+    if (envTable == 0) {
+        unsigned long size = SizeOf<List<string>>()
+        ptr<unsigned char> b = Alloc(size)
+        for (unsigned long i = 0; i < size; i++) {
+            b[i] = 0  // an empty List is all zero bytes
+        }
+        ptr<List<string>> t = b as ptr<List<string>>
+        t[0] = StartEnvironment()
+        sys.AtomicStore(&envTable, b as unsigned long)
+    }
+    return envTable as ptr<List<string>>
+}
+
+// Set variable `name` to `value` (made when missing): 0, or -22 for a name or value that cannot be one.
+public function SetEnv(string_view name, string_view value) -> long {
+    if (!ValidVar(name, value)) {
+        return -22
+    }
+    string one = string(name)
+    one.PushByte(61)
+    one.Append(value)
+    unsafe {
+        LockEnv()
+        ptr<List<string>> t = Table()
+        long at = FindVar(t[0], name)
+        if (at >= 0) {
+            t[0][at as unsigned long] = one
+        } else {
+            t[0].Push(one)
+        }
+        UnlockEnv()
+    }
+    return 0
+}
+
+// Remove variable `name` (nothing happens when it is not set): 0, or -22 for a name that cannot be one.
+public function UnsetEnv(string_view name) -> long {
+    if (!ValidVar(name, "")) {
+        return -22
+    }
+    unsafe {
+        LockEnv()
+        ptr<List<string>> t = Table()
+        long at = FindVar(t[0], name)
+        if (at >= 0) {
+            // keep the order of the others: move it to the end, then take it off
+            for (unsigned long i = at as unsigned long; i + 1 < t[0].Length(); i++) {
+                t[0].Swap(i, i + 1)
+            }
+            t[0].Pop()
+        }
+        UnlockEnv()
+    }
+    return 0
+}
+
+struct TimeSpec {
+    internal long sec
+    internal long nsec
+}
+
+function Clock(long which) -> long {
+    var t = TimeSpec { sec = 0, nsec = 0 }
+    unsafe {
+        sys.Syscall2(sys.CLOCK_GETTIME, which, &t as long)  // clock_gettime(2)
+    }
+    return t.sec * 1000000000 + t.nsec
+}
+
+// Nanoseconds from a fixed point (CLOCK_MONOTONIC: it never goes back, it does not count time asleep on every system).
+public function MonotonicNs() -> long {
+    return Clock(1)
+}
+
+// Nanoseconds since 1970-01-01 00:00:00 UTC (CLOCK_REALTIME).
+public function UnixTimeNs() -> long {
+    return Clock(0)
+}
+
+// Wait `ms` milliseconds (nanosleep(2); a signal that cuts it short sleeps the rest).
+public function SleepMs(long ms) {
+    var want = TimeSpec { sec = ms / 1000, nsec = (ms % 1000) * 1000000 }
+    var left = TimeSpec { sec = 0, nsec = 0 }
+    unsafe {
+        while (sys.Syscall2(sys.NANOSLEEP, &want as long, &left as long) == -4) {  // EINTR
+            want = left
+        }
+    }
+}
+
+// How many CPUs this process may run on (sched_getaffinity(2): the bits set in its CPU mask), at least 1.
+public function CpuCount() -> long {
+    unsigned long[16] mask  // 1024 CPUs
+    long n = 0
+    unsafe {
+        n = sys.Syscall3(sys.SCHED_GETAFFINITY, 0, 128, &mask[0] as long)
+    }
+    long count = 0
+    for (unsigned long w = 0; w < 16; w++) {
+        unsigned long bits = mask[w]
+        while (bits != 0) {
+            bits = bits & (bits - 1)
+            count++
+        }
+    }
+    return if (n < 0 || count == 0) 1 else count
+}
+
+// The current folder, a full path, appended to `out`; 0 or the error (getcwd(2)).
+public function CurrentDir(ref string out) -> long {
+    unsigned char[4096] buffer
+    long n = 0
+    unsafe {
+        n = sys.Syscall2(sys.GETCWD, &buffer[0] as long, 4096)  // the length with the 0 byte
+        if (n > 0) {
+            out.AppendBytes(&buffer[0], (n - 1) as unsigned long)
+            return 0
+        }
+    }
+    return n
+}
+
+// Make `path` the current folder; 0 or the error (chdir(2)).
+public function SetCurrentDir(string_view path) -> long {
+    string c = string("")
+    if (!CPath(path, ref c)) {
+        return -22
+    }
+    unsafe {
+        return sys.Syscall1(sys.CHDIR, c.AsStr().Data() as long)
+    }
+}
+
+// ---- files: a file is a Linux file descriptor (0 standard input, 1 output, 2 error, 3 and up opened ones)
+
+// The file of standard input (0), output (1) or error (2): on Linux the descriptor itself.
+public function StdHandle(long which) -> long {
+    return which
+}
+
+// Open `path`: mode 0 to read, 1 to write (made if missing, emptied if there), 2 to add to its end (made if missing),
+// 3 to read and write anywhere in it (made if missing, kept if there). The descriptor, or the error.
+public function Open(string_view path, long mode) -> long {
+    string c = string("")
+    if (!CPath(path, ref c)) {
+        return -22
+    }
+    long flags = kCloexec  // O_RDONLY
+    if (mode == 1) {
+        flags = kCloexec | 1 | 64 | 512   // O_WRONLY | O_CREAT | O_TRUNC
+    } else if (mode == 2) {
+        flags = kCloexec | 1 | 64 | 1024  // O_WRONLY | O_CREAT | O_APPEND
+    } else if (mode == 3) {
+        flags = kCloexec | 2 | 64         // O_RDWR | O_CREAT
+    } else if (mode == 4) {
+        flags = kCloexec | 2 | 64 | 128   // O_RDWR | O_CREAT | O_EXCL: a new file only (-17 when it is there)
+    }
+    unsafe {
+        return sys.Syscall4(sys.OPENAT, kAtCwd, c.AsStr().Data() as long, flags, 438)  // openat(2), mode 0666
+    }
+}
+
+// Up to `n` bytes into p: how many (0 at the end), or the error. A signal before any byte came is retried.
+public unsafe function Read(long file, ptr<unsigned char> p, unsigned long n) -> long {
+    while (true) {
+        long got = sys.Syscall3(sys.READ, file, p as long, n as long)
+        if (got != -4) {
+            return got
+        }
+    }
+    return 0
+}
+
+// Up to `n` bytes from p: how many were written, or the error.
+public unsafe function Write(long file, ptr<unsigned char> p, unsigned long n) -> long {
+    while (true) {
+        long done = sys.Syscall3(sys.WRITE, file, p as long, n as long)
+        if (done != -4) {
+            return done
+        }
+    }
+    return 0
+}
+
+public function Close(long file) -> long {
+    unsafe {
+        return sys.Syscall1(sys.CLOSE, file)
+    }
+}
+
+// Move the file's position (lseek(2)): to `offset` from the start (from 0), from where it is (1) or from the end (2);
+// the new position from the start, or the error (-22 for a position before the start).
+public function Seek(long file, long offset, long from) -> long {
+    unsafe {
+        return sys.Syscall3(sys.LSEEK, file, offset, from)
+    }
+}
+
+// Make the file `size` bytes long (ftruncate(2)): cut, or made longer with zero bytes; the position does not move.
+// 0 or the error (-22 for a file not open to write). A signal before it was done is retried.
+public function Truncate(long file, long size) -> long {
+    while (true) {
+        long r = 0
+        unsafe {
+            r = sys.Syscall2(sys.FTRUNCATE, file, size)
+        }
+        if (r != -4) {
+            return r
+        }
+    }
+    return 0
+}
+
+// Push the file's changed bytes and its size to the disk (fsync(2)): 0 or the error.
+public function Sync(long file) -> long {
+    while (true) {
+        long r = 0
+        unsafe {
+            r = sys.Syscall1(sys.FSYNC, file)
+        }
+        if (r != -4) {
+            return r
+        }
+    }
+    return 0
+}
+
+// Up to `n` bytes at byte `offset` of the file into p, without moving its position (pread64(2)): how many (0 at or
+// past the end), or the error. A signal before any byte came is retried.
+public unsafe function ReadAt(long file, ptr<unsigned char> p, unsigned long n, unsigned long offset) -> long {
+    while (true) {
+        long got = sys.Syscall4(sys.PREAD64, file, p as long, n as long, offset as long)
+        if (got != -4) {
+            return got
+        }
+    }
+    return 0
+}
+
+// Up to `n` bytes from p at byte `offset` of the file, without moving its position (pwrite64(2)): how many were
+// written, or the error. (Linux writes at the end instead for a file opened to append, as pwrite(2) says.)
+public unsafe function WriteAt(long file, ptr<unsigned char> p, unsigned long n, unsigned long offset) -> long {
+    while (true) {
+        long done = sys.Syscall4(sys.PWRITE64, file, p as long, n as long, offset as long)
+        if (done != -4) {
+            return done
+        }
+    }
+    return 0
+}
+
+// What a path is (statx(2), following symbolic links): its size in bytes, whether it is a folder, when it was last
+// changed (nanoseconds since 1970, UTC). 0 or the error.
+public function Stat(string_view path, ref long size, ref bool isDir, ref long modifiedNs) -> long {
+    string c = string("")
+    if (!CPath(path, ref c)) {
+        return -22
+    }
+    unsigned long[32] buf  // struct statx: 256 bytes
+    long r = 0
+    unsafe {
+        r = sys.Syscall5(sys.STATX, kAtCwd, c.AsStr().Data() as long, 0, 2047, &buf[0] as long)  // STATX_BASIC_STATS
+        if (r < 0) {
+            return r
+        }
+        ptr<unsigned char> b = &buf[0] as ptr<unsigned char>
+        unsigned long mode = ((b + 28) as ptr<unsigned short>)[0] as unsigned long  // stx_mode
+        isDir = (mode & 61440) == 16384                  // S_IFMT, S_IFDIR
+        size = buf[5] as long                              // stx_size at 40
+        modifiedNs = buf[14] as long * 1000000000 + (((b + 120) as ptr<unsigned int>)[0] as long)  // stx_mtime at 112
+    }
+    return 0
+}
+
+// Make one folder (mkdirat(2), permissions 0777 less the umask); -17 when the path is there, -2 when its parent is not.
+public function MakeDir(string_view path) -> long {
+    string c = string("")
+    if (!CPath(path, ref c)) {
+        return -22
+    }
+    unsafe {
+        return sys.Syscall3(sys.MKDIRAT, kAtCwd, c.AsStr().Data() as long, 511)
+    }
+}
+
+// Remove a file, or a folder that is empty (unlinkat(2); a folder gives -21 to the first, then AT_REMOVEDIR).
+public function Remove(string_view path) -> long {
+    string c = string("")
+    if (!CPath(path, ref c)) {
+        return -22
+    }
+    unsafe {
+        long r = sys.Syscall3(sys.UNLINKAT, kAtCwd, c.AsStr().Data() as long, 0)
+        if (r == -21) {
+            r = sys.Syscall3(sys.UNLINKAT, kAtCwd, c.AsStr().Data() as long, 512)
+        }
+        return r
+    }
+}
+
+// Give `from` the name `to`, replacing a file that has it (renameat2(2) with no flags).
+public function Rename(string_view from, string_view to) -> long {
+    string a = string("")
+    string b = string("")
+    if (!CPath(from, ref a) || !CPath(to, ref b)) {
+        return -22
+    }
+    unsafe {
+        return sys.Syscall5(sys.RENAMEAT2, kAtCwd, a.AsStr().Data() as long, kAtCwd, b.AsStr().Data() as long, 0)
+    }
+}
+
+// The names in folder `path` (not "." and ".."), in the order the file system gives, appended to `names`; 0 or the
+// error (-20 when it is not a folder). getdents64(2): records of { unsigned long inode, long offset, unsigned short length, unsigned char type, name }.
+public function ListDir(string_view path, ref List<string> names) -> long {
+    long dir = Open(path, 0)
+    if (dir < 0) {
+        return dir
+    }
+    unsigned char[8192] buffer
+    while (true) {
+        long n = 0
+        unsafe {
+            n = sys.Syscall3(sys.GETDENTS64, dir, &buffer[0] as long, 8192)
+        }
+        if (n <= 0) {
+            Close(dir)
+            return if (n < 0) n else 0
+        }
+        unsigned long at = 0
+        while (at < n as unsigned long) {
+            unsafe {
+                ptr<unsigned char> rec = &buffer[0] + at
+                unsigned long length = ((rec + 16) as ptr<unsigned short>)[0] as unsigned long
+                ptr<unsigned char> name = rec + 19
+                bool dot = name[0] == 46 && (name[1] == 0 || (name[1] == 46 && name[2] == 0))
+                if (!dot) {
+                    string one = string("")
+                    AppendCString(ref one, name)
+                    names.Push(one)
+                }
+                at = at + length
+            }
+        }
+    }
+    return 0
+}
+
+// ---- processes
+
+// The program the environment's PATH finds for `program` (the first folder where it is a file), or the name as it is
+// when it holds a '/' or nothing is found (execve then gives the error).
+function FindProgram(string_view program, ref string out) {
+    for (unsigned long i = 0; i < program.length; i++) {
+        if (program[i] == 47) {
+            out.Append(program)
+            return
+        }
+    }
+    string path = string("")
+    if (Env("PATH", ref path)) {
+        string_view p = path.AsStr()
+        unsigned long from = 0
+        for (unsigned long i = 0; i <= p.length; i++) {
+            if (i == p.length || p[i] == 58) {  // ':'
+                string candidate = string("")
+                if (i == from) {
+                    candidate.Append(".")  // an empty entry is the current folder
+                } else {
+                    candidate.Append(p[from..i])
+                }
+                candidate.Append($"/{program}")
+                long size = 0
+                bool isDir = false
+                long when = 0
+                if (Stat(candidate.AsStr(), ref size, ref isDir, ref when) == 0 && !isDir) {
+                    out.Append(candidate.AsStr())
+                    return
+                }
+                from = i + 1
+            }
+        }
+    }
+    out.Append(program)
+}
+
+// Run `program` with `args` and wait for it: its exit code (0 to 255; 128 + the signal number when a signal ended it),
+// or the error when it could not be started (-2: no such program). With `capture`, what it writes to its standard
+// output is appended to `output` instead of going to ours. It gets this program's environment, standard input and
+// standard error, and this program's environment (its own copy once SetEnv or UnsetEnv changed it). With a `folder`
+// that is not "", the program starts in that folder (a relative `program` with a '/' is then from there too), and
+// the error of a folder it cannot go to (-2 missing, -20 not a folder) is returned.
+// How: pipe2(2) for the output and one more (closed on exec) that carries the error when chdir or execve fails;
+// clone(2) with only SIGCHLD (a copy of this process, as fork does; arm64 has no fork); in the copy dup3(2) puts the
+// pipe on descriptor 1, chdir(2) goes to the folder, then execve(2); here wait4(2).
+public function Run(string_view program, List<string> args, string_view folder, bool capture, ref string output) -> long {
+    string dir = string("")
+    if (folder.length > 0 && !CPath(folder, ref dir)) {
+        return -22
+    }
+    string path = string("")
+    FindProgram(program, ref path)
+    path.PushByte(0)
+    // argv and envp: 0-ended arrays of pointers to 0-ended texts. `texts` holds program, then each argument.
+    List<string> texts = List<string>()
+    string p0 = string(program)
+    p0.PushByte(0)
+    texts.Push(p0)
+    for i in 0..args.Length() {
+        string a = string(args.Get(i).AsStr())
+        a.PushByte(0)
+        texts.Push(a)
+    }
+    unsigned long words = texts.Length() + 1
+    unsigned long block = 0
+    unsafe {
+        block = Alloc(words * 8) as unsigned long
+        ptr<unsigned long> argv = block as ptr<unsigned long>
+        for i in 0..texts.Length() {
+            argv[i] = texts.Get(i).AsStr().Data() as unsigned long
+        }
+        argv[texts.Length()] = 0
+    }
+    List<string> vars = List<string>()
+    unsigned long envWords = 0
+    bool own = false
+    unsigned long envBlock = EnvBlock(ref vars, ref envWords, ref own)
+    long result = RunWith(path.AsStr(), block, if (own) envBlock else 0, dir.AsStr(), capture, ref output)
+    unsafe {
+        Free(block as ptr<unsigned char>, words * 8)
+        Free(envBlock as ptr<unsigned char>, envWords * 8)
+    }
+    return result
+}
+
+// envp for a started program: the start environment as it is (`own` false), or the program's own copy once SetEnv or
+// UnsetEnv changed it (0-ended texts in `vars`, which must outlive the block). A block of `envWords` words to Free.
+// `own` already true on the way in: `vars` holds the environment to give (Spawn's `env`), made 0-ended here.
+function EnvBlock(ref List<string> vars, ref unsigned long envWords, ref bool own) -> unsigned long {
+    if (!own) {
+        unsafe {
+            own = sys.AtomicLoad(&envTable) != 0
+        }
+        if (own) {
+            vars = Environment()
+        }
+    }
+    if (own) {
+        for i in 0..vars.Length() {
+            vars[i].PushByte(0)
+        }
+    }
+    envWords = vars.Length() + 1
+    unsigned long envBlock = 0
+    unsafe {
+        envBlock = Alloc(envWords * 8) as unsigned long
+        ptr<unsigned long> envp = envBlock as ptr<unsigned long>
+        for i in 0..vars.Length() {
+            envp[i] = vars.Get(i).AsStr().Data() as unsigned long
+        }
+        envp[vars.Length()] = 0
+    }
+    return envBlock
+}
+
+// `envBlock` is execve's envp, or 0 for the start environment; `dir` the folder with its 0 byte, or "".
+function RunWith(string_view path, unsigned long argv, unsigned long envBlock, string_view dir, bool capture,
+                 ref string output) -> long {
+    unsigned long empty = 0
+    int[2] out
+    int[2] fail
+    long status = 0
+    unsafe {
+        ptr<unsigned long> env = Envp()
+        if (envBlock != 0) {
+            env = envBlock as ptr<unsigned long>
+        }
+        if ((env as unsigned long) == 0) {
+            env = &empty
+        }
+        if (capture) {
+            long r = sys.Syscall2(sys.PIPE2, &out[0] as long, kCloexec)
+            if (r < 0) {
+                return r
+            }
+        }
+        long r = sys.Syscall2(sys.PIPE2, &fail[0] as long, kCloexec)
+        if (r < 0) {
+            return r
+        }
+        long pid = sys.Syscall5(sys.CLONE, 17, 0, 0, 0, 0)  // SIGCHLD: the parent is told when it ends
+        if (pid == 0) {
+            // the copy: standard output to the pipe, then the program; on failure, the error through `fail`
+            UnblockForChild()
+            if (capture) {
+                sys.Syscall3(sys.DUP3, out[1] as long, 1, 0)
+            }
+            long e = 0
+            if (dir.length > 0) {
+                e = sys.Syscall1(sys.CHDIR, dir.Data() as long)
+            }
+            if (e == 0) {
+                e = sys.Syscall3(sys.EXECVE, path.Data() as long, argv as long, env as long)
+            }
+            long why = -e
+            sys.Syscall3(sys.WRITE, fail[1] as long, &why as long, 8)
+            sys.Syscall1(sys.EXIT_GROUP, 127)
+        }
+        sys.Syscall1(sys.CLOSE, fail[1] as long)
+        if (capture) {
+            sys.Syscall1(sys.CLOSE, out[1] as long)
+        }
+        if (pid < 0) {
+            sys.Syscall1(sys.CLOSE, fail[0] as long)
+            if (capture) {
+                sys.Syscall1(sys.CLOSE, out[0] as long)
+            }
+            return pid
+        }
+        if (capture) {
+            unsigned char[4096] buffer
+            while (true) {
+                long n = Read(out[0] as long, &buffer[0], 4096)
+                if (n <= 0) {
+                    break
+                }
+                output.AppendBytes(&buffer[0], n as unsigned long)
+            }
+            sys.Syscall1(sys.CLOSE, out[0] as long)
+        }
+        long why = 0
+        long got = Read(fail[0] as long, &why as ptr<unsigned char>, 8)
+        sys.Syscall1(sys.CLOSE, fail[0] as long)
+        int st = 0
+        while (sys.Syscall4(sys.WAIT4, pid, &st as long, 0, 0) == -4) {
+        }
+        if (got == 8) {
+            return -why
+        }
+        status = st as long
+    }
+    if ((status & 127) == 0) {
+        return (status >> 8) & 255  // exited: WEXITSTATUS
+    }
+    return 128 + (status & 127)     // a signal ended it, as a shell reports it
+}
+
+// ---- programs that run beside this one (okay.process, design note 73.7). The same public functions in the Windows
+// file. `ids` is five words: [0] the process id, [1] a descriptor that is readable once the program has ended
+// (pidfd_open(2); -1 on a kernel older than 5.3, which then is asked every few milliseconds), [2] the write end of its
+// standard input, [3] the read end of its standard output, [4] of its standard error (-1 for each one not piped).
+// Written from the Linux man pages pipe2(2), clone(2), dup3(2), execve(2), pidfd_open(2), pidfd_send_signal(2),
+// ppoll(2), wait4(2) and kill(2).
+
+// Start `program` with `args` and do not wait for it. `pipes`: 1 its standard input, 2 its output, 4 its error come
+// through pipes to this program (the others are this program's own). `folder`: the program's current folder ("": this
+// program's). `ownEnv`: the program gets exactly `env` ("NAME=value" texts) as its environment; else this program's
+// (its own copy once SetEnv or UnsetEnv changed it). 0 or the error (-2: no such program; -22: a folder with a 0
+// byte). How: as Run (clone with SIGCHLD, execve, an error pipe), with dup3 putting each pipe end on the program's 0,
+// 1 or 2, and chdir to the folder in the copy before execve (its error comes back as execve's does).
+public unsafe function Spawn(string_view program, List<string> args, long pipes, string_view folder, bool ownEnv,
+                             List<string> env, ptr<long> ids) -> long {
+    for (unsigned long k = 0; k < 5; k++) {
+        ids[k] = -1
+    }
+    string dir = string("")
+    if (folder.length > 0 && !CPath(folder, ref dir)) {
+        return -22
+    }
+    string path = string("")
+    FindProgram(program, ref path)
+    path.PushByte(0)
+    List<string> texts = List<string>()
+    string p0 = string(program)
+    p0.PushByte(0)
+    texts.Push(p0)
+    for i in 0..args.Length() {
+        string a = string(args.Get(i).AsStr())
+        a.PushByte(0)
+        texts.Push(a)
+    }
+    unsigned long words = texts.Length() + 1
+    ptr<unsigned long> argv = Alloc(words * 8) as ptr<unsigned long>
+    for i in 0..texts.Length() {
+        argv[i] = texts.Get(i).AsStr().Data() as unsigned long
+    }
+    argv[texts.Length()] = 0
+    // envp: exactly `env` when `ownEnv`, else the current environment (SetEnv and UnsetEnv's changes included), as Run
+    List<string> vars = List<string>()
+    bool own = ownEnv
+    if (ownEnv) {
+        for i in 0..env.Length() {
+            vars.Push(string(env.Get(i).AsStr()))
+        }
+    }
+    unsigned long envWords = 0
+    unsigned long envBlock = EnvBlock(ref vars, ref envWords, ref own)
+    long r = SpawnWith(path.AsStr(), argv as unsigned long, if (own) envBlock else 0, dir.AsStr(), pipes, ids)
+    Free(envBlock as ptr<unsigned char>, envWords * 8)
+    Free(argv as ptr<unsigned char>, words * 8)
+    return r
+}
+
+// `envBlock` is execve's envp, or 0 for the start environment; `dir` the folder with its 0 byte, or "".
+unsafe function SpawnWith(string_view path, unsigned long argv, unsigned long envBlock, string_view dir, long pipes,
+                          ptr<long> ids) -> long {
+    unsigned long empty = 0
+    int[6] ends   // stdin's read and write ends, stdout's, stderr's
+    int[2] fail
+    for (unsigned long k = 0; k < 6; k++) {
+        ends[k] = -1
+    }
+    ptr<unsigned long> env = if (envBlock != 0) envBlock as ptr<unsigned long> else Envp()
+    if ((env as unsigned long) == 0) {
+        env = &empty
+    }
+    long r = 0
+    for (unsigned long k = 0; k < 3; k++) {
+        if (r == 0 && (pipes & (1 << k)) != 0) {
+            r = sys.Syscall2(sys.PIPE2, &ends[2 * k] as long, kCloexec)
+        }
+    }
+    if (r == 0) {
+        r = sys.Syscall2(sys.PIPE2, &fail[0] as long, kCloexec)
+    }
+    if (r < 0) {
+        CloseEnds(&ends[0])
+        return r
+    }
+    long pid = sys.Syscall5(sys.CLONE, 17, 0, 0, 0, 0)  // SIGCHLD
+    if (pid == 0) {
+        // the copy: the child's ends on 0, 1 and 2 (dup3 with no flags: kept across execve), its folder, then the program
+        UnblockForChild()
+        if (ends[0] >= 0) {
+            sys.Syscall3(sys.DUP3, ends[0] as long, 0, 0)
+        }
+        if (ends[3] >= 0) {
+            sys.Syscall3(sys.DUP3, ends[3] as long, 1, 0)
+        }
+        if (ends[5] >= 0) {
+            sys.Syscall3(sys.DUP3, ends[5] as long, 2, 0)
+        }
+        long e = 0
+        if (dir.length > 0) {
+            e = sys.Syscall1(sys.CHDIR, dir.Data() as long)
+        }
+        if (e == 0) {
+            e = sys.Syscall3(sys.EXECVE, path.Data() as long, argv as long, env as long)
+        }
+        long why = -e
+        sys.Syscall3(sys.WRITE, fail[1] as long, &why as long, 8)
+        sys.Syscall1(sys.EXIT_GROUP, 127)
+    }
+    sys.Syscall1(sys.CLOSE, fail[1] as long)
+    // the child's ends are its own now
+    for (unsigned long k = 0; k < 3; k++) {
+        unsigned long child = if (k == 0) 0 else 2 * k + 1
+        if (ends[child] >= 0) {
+            sys.Syscall1(sys.CLOSE, ends[child] as long)
+            ends[child] = -1
+        }
+    }
+    if (pid < 0) {
+        sys.Syscall1(sys.CLOSE, fail[0] as long)
+        CloseEnds(&ends[0])
+        return pid
+    }
+    long why = 0
+    long got = Read(fail[0] as long, &why as ptr<unsigned char>, 8)  // 0: execve worked (the pipe closed on exec)
+    sys.Syscall1(sys.CLOSE, fail[0] as long)
+    if (got == 8) {
+        int st = 0
+        while (sys.Syscall4(sys.WAIT4, pid, &st as long, 0, 0) == -4) {
+        }
+        CloseEnds(&ends[0])
+        return -why
+    }
+    ids[0] = pid
+    long fd = sys.Syscall2(sys.PIDFD_OPEN, pid, 0)
+    ids[1] = if (fd >= 0) fd else -1
+    ids[2] = ends[1] as long
+    ids[3] = ends[2] as long
+    ids[4] = ends[4] as long
+    return 0
+}
+
+unsafe function CloseEnds(ptr<int> ends) {
+    for (unsigned long k = 0; k < 6; k++) {
+        if (ends[k] >= 0) {
+            sys.Syscall1(sys.CLOSE, ends[k] as long)
+        }
+    }
+}
+
+// Has the program ended? Reaps it when it has (wait4 with WNOHANG): 1 and its exit code in `code` (0 to 255, or 128 +
+// the signal that ended it), 0 while it runs, or the error. Called under okay.process's lock, so a Kill never reaches
+// a process number that was given back.
+public function ChildTryEnd(long pid, long waitable, ref long code) -> long {  // allow(OS3002): the shape is fixed
+    int st = 0
+    long r = 0
+    unsafe {
+        while (true) {
+            r = sys.Syscall4(sys.WAIT4, pid, &st as long, 1, 0)  // WNOHANG
+            if (r != -4) {
+                break
+            }
+        }
+    }
+    if (r <= 0) {
+        return r
+    }
+    long status = st as long
+    code = if ((status & 127) == 0) (status >> 8) & 255 else 128 + (status & 127)
+    return 1
+}
+
+// Wait at most `ms` milliseconds (less than 0: no limit) for the program to end, without reaping it: 1 when it may
+// have ended, 0 when the time ran out. With no pidfd (`waitable` -1): a short sleep (1 to 10 ms), then 1 (the caller
+// asks ChildTryEnd again).
+public function ChildWaitEnd(long waitable, long ms, long slept) -> long {
+    if (waitable < 0) {
+        long step = if (slept < 10) 1 else 10
+        if (ms >= 0 && ms < step) {
+            step = ms
+        }
+        SleepMs(step)
+        return 1
+    }
+    int[2] fd
+    fd[0] = waitable as int
+    fd[1] = 1  // POLLIN: a pidfd is readable once its process has ended
+    var t = TimeSpec { sec = 0, nsec = 0 }
+    while (true) {
+        long r = 0
+        unsafe {
+            if (ms < 0) {
+                r = sys.Syscall5(sys.PPOLL, &fd[0] as long, 1, 0, 0, 8)
+            } else {
+                t = TimeSpec { sec = ms / 1000, nsec = (ms % 1000) * 1000000 }
+                r = sys.Syscall5(sys.PPOLL, &fd[0] as long, 1, &t as long, 0, 8)
+            }
+        }
+        if (r != -4) {
+            return if (r > 0) 1 else r
+        }
+    }
+    return 0
+}
+
+// End the program now (SIGKILL 9: its exit code is then 137). With a pidfd, pidfd_send_signal (it cannot reach another
+// process); else kill. Under okay.process's lock, and only while it has not been reaped. 0 or the error.
+public function ChildKill(long pid, long waitable) -> long {
+    return SignalChild(pid, waitable, 9)
+}
+
+// Ask the program to stop (SIGTERM 15): it may clean up and end, or catch it and go on; one that does not catch it
+// ends with exit code 143 (128 + 15). As ChildKill otherwise. 0 or the error.
+public function ChildStop(long pid, long waitable) -> long {
+    return SignalChild(pid, waitable, 15)
+}
+
+// Send `signal` to the program: with a pidfd, pidfd_send_signal (it cannot reach another process); else kill.
+function SignalChild(long pid, long waitable, long signal) -> long {
+    unsafe {
+        if (waitable >= 0) {
+            long r = sys.Syscall4(sys.PIDFD_SEND_SIGNAL, waitable, signal, 0, 0)
+            if (r != -38) {  // ENOSYS: the kernel has pidfd_open but not this (it came in the same 5.3 / 5.1 era)
+                return r
+            }
+        }
+        return sys.Syscall2(sys.KILL, pid, signal)
+    }
+}
+
+// Give back what Spawn kept to wait for the program (its pidfd).
+public function ChildRelease(long waitable) {
+    if (waitable >= 0) {
+        unsafe {
+            sys.Syscall1(sys.CLOSE, waitable)
+        }
+    }
+}
+
+// The folder for temporary files: $TMPDIR when it is set and not empty, else /tmp (POSIX, XBD 8.3 "Other Environment
+// Variables", and the Filesystem Hierarchy Standard 3.0, section 3.18).
+public function TempFolder(ref string out) {
+    string v = string("")
+    if (Env("TMPDIR", ref v) && v.Length() > 0) {
+        out = v
+        return
+    }
+    out = string("/tmp")
+}
+
+// ---- signals read as data (okay.os.WatchSignals, 2026-12-12). Written from the Linux man pages rt_sigprocmask(2),
+// signalfd(2) and signal(7). A set of signals is one 64-bit word, bit n-1 for signal n (the kernel's sigset_t for the
+// first 64 signals, passed with size 8). The signals are blocked in the calling thread (SIG_BLOCK 0), so they are not
+// delivered (their default action, ending the program, does not happen) but stay pending, and a signalfd reads each
+// pending one as a 128-byte struct signalfd_siginfo whose first 32-bit word, ssi_signo, is the signal's number. A
+// signal sent to the process is pending for any thread that blocks it, so the threads must all block it: threads
+// started after this inherit the mask; threads started before it do not. Blocked signals stay blocked after the
+// watcher closes (pending ones wait for the next watcher). A program this one starts (Run, Spawn) gets them unblocked
+// again (signalsBlocked, SIG_UNBLOCK 1 in the started copy before execve), since execve keeps the mask.
+
+unsigned long signalsBlocked = 0  // the signals SignalWatchOpen blocked (atomic)
+
+// Unblock, in a started copy before execve, what SignalWatchOpen blocked.
+unsafe function UnblockForChild() {
+    unsigned long set = sys.AtomicLoad(&signalsBlocked)
+    if (set != 0) {
+        sys.Syscall4(sys.RT_SIGPROCMASK, 1, &set as long, 0, 8)  // SIG_UNBLOCK
+    }
+}
+
+// Block the signals of `set` in this thread and open a signalfd for them (non-blocking, closed on execve): the
+// descriptor, or the error.
+public function SignalWatchOpen(unsigned long set) -> long {
+    unsafe {
+        long r = sys.Syscall4(sys.RT_SIGPROCMASK, 0, &set as long, 0, 8)  // SIG_BLOCK
+        if (r < 0) {
+            return r
+        }
+        unsigned long old = sys.AtomicLoad(&signalsBlocked)
+        while (true) {
+            unsigned long seen = sys.AtomicCompareExchange(&signalsBlocked, old, old | set)
+            if (seen == old) {
+                break
+            }
+            old = seen
+        }
+        // SFD_CLOEXEC = O_CLOEXEC, SFD_NONBLOCK = O_NONBLOCK (2048); the same values on x86-64 and arm64
+        return sys.Syscall4(sys.SIGNALFD4, -1, &set as long, 8, kCloexec | 2048)
+    }
+}
+
+// Wait at most `ms` milliseconds (less than 0: no limit) for one of the watched signals: its number, 0 when the time
+// ran out, or the error. A read that finds none (EAGAIN, -11) waits with ppoll for the descriptor to be readable.
+public function SignalWatchWait(long handle, long ms) -> long {
+    unsigned char[128] info
+    int[2] fd
+    fd[0] = handle as int
+    fd[1] = 1  // POLLIN
+    long deadline = if (ms >= 0) MonotonicNs() + ms * 1000000 else 0
+    while (true) {
+        long n = 0
+        unsafe {
+            n = sys.Syscall3(sys.READ, handle, &info[0] as long, 128)
+        }
+        if (n == 128) {
+            return (info[0] as long) | ((info[1] as long) << 8) | ((info[2] as long) << 16) | ((info[3] as long) << 24)
+        }
+        if (n >= 0) {
+            return -5  // EIO: a short read; signalfd(2) always gives whole records
+        }
+        if (n != -11 && n != -4) {
+            return n
+        }
+        long r = 0
+        unsafe {
+            if (ms < 0) {
+                r = sys.Syscall5(sys.PPOLL, &fd[0] as long, 1, 0, 0, 8)
+            } else {
+                long left = deadline - MonotonicNs()
+                if (left <= 0) {
+                    return 0
+                }
+                var t = TimeSpec { sec = left / 1000000000, nsec = left % 1000000000 }
+                r = sys.Syscall5(sys.PPOLL, &fd[0] as long, 1, &t as long, 0, 8)
+            }
+        }
+        if (r < 0 && r != -4) {
+            return r
+        }
+        if (r == 0 && ms >= 0) {
+            return 0
+        }
+    }
+    return 0
+}
+
+// Close the signalfd (the signals stay blocked).
+public function SignalWatchClose(long handle) {
+    unsafe {
+        sys.Syscall1(sys.CLOSE, handle)
+    }
+}
+
+// Send signal `number` to process `pid` (kill(2)): 0 or the error.
+public function SendSignal(long pid, long number) -> long {
+    unsafe {
+        return sys.Syscall2(sys.KILL, pid, number)
+    }
+}

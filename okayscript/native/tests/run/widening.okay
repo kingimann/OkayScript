@@ -1,0 +1,17 @@
+module widening
+
+function twice(long v) -> long { return v * 2 }
+
+function main() {
+    signed char a = -5
+    int b = 1000
+    print(a + b)
+    unsigned char c = 200
+    unsigned long d = 1
+    print(c + d)
+    short e = a
+    print(e)
+    print(twice(a))
+    unsigned int f = c
+    print(f * 1000)
+}

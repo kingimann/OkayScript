@@ -1,0 +1,33 @@
+module thread_mutex_list
+import okay.thread
+import okay.sync
+import okay.mem
+
+// A Mutex<List<long>> shared through Shared: three threads push under the lock; then the list is summed.
+function Fill(own sync.Shared<sync.Mutex<List<long>>> m, long from, long n) {
+    for (long i = from; i < from + n; i++) {
+        var g = m.Get().Lock()
+        g.At().Push(i)
+    }
+}
+
+function Run() -> long {
+    var m = sync.Shared<sync.Mutex<List<long>>>(sync.Mutex<List<long>>(List<long>()))
+    var a = spawn Fill(m.Clone(), 0, 3000)
+    var b = spawn Fill(m.Clone(), 3000, 3000)
+    Fill(m.Clone(), 6000, 3000)
+    a.Join()
+    b.Join()
+    var g = m.Get().Lock()
+    long s = 0
+    for (unsigned long i = 0; i < g.Get().Length(); i++) {
+        s += g.Get().Get(i)
+    }
+    print(g.Get().Length())
+    return s
+}
+
+function main() {
+    print(Run())
+    print(mem.LiveBlocks())
+}

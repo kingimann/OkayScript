@@ -1,0 +1,8 @@
+module m
+
+struct P { public int x }
+
+function main() {
+    var p = P { x = 1 }
+    p.Grow()
+}

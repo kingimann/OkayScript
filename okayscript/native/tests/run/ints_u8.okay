@@ -1,0 +1,14 @@
+module u8test
+
+function main() {
+    unsigned char x = 250
+    x = x + 10
+    print(x)
+    unsigned char y = 200
+    print(y / 3)
+    print(y % 7)
+    print(y >> 3)
+    print(y << 1)
+    unsigned char z = 3
+    print(z - 5)
+}

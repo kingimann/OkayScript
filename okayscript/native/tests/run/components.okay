@@ -1,0 +1,67 @@
+module components
+// Interfaces and closures together (section 29): a list of components behind one interface, updated each frame,
+// then sorted by a closure that reads a weight chosen at run time; an `own` lambda kept in a struct field reports.
+import okay.mem
+
+interface Component {
+    function Update(ref this, float dt)
+    function Order(this) -> int
+    function Name(this) -> string_view
+}
+struct Mover : Component {
+    public float pos
+    public float speed
+    public function Update(ref this, float dt) { pos = pos + speed * dt }
+    public function Order(this) -> int { return pos as int }
+    public function Name(this) -> string_view { return "mover" }
+}
+struct Timer : Component {
+    public float left
+    public string label
+    public function Update(ref this, float dt) {
+        left = left - dt
+        if (left < 0.0) {
+            left = 0.0
+        }
+    }
+    public function Order(this) -> int { return (left * 10.0) as int }
+    public function Name(this) -> string_view { return "timer" }
+}
+struct World {
+    public List<Component> parts
+    public (string_view, int) => void report
+    public function Frame(ref this, float dt) {
+        for i in 0..parts.Length() {
+            parts.At(i).Update(dt)
+        }
+    }
+    public function Report(this) {
+        for i in 0..parts.Length() {
+            report(parts[i].Name(), parts[i].Order())
+        }
+    }
+}
+function Show(string_view name, int order) {
+    print(name)
+    print(order)
+}
+function main() {
+    World w = World { parts = List<Component>(), report = Show }
+    w.parts.Push(Mover { pos = 0.0, speed = 3.0 })
+    w.parts.Push(Timer { left = 2.0, label = string("t1") })
+    w.parts.Push(Mover { pos = 10.0, speed = -2.0 })
+    w.parts.Push(Timer { left = 0.5, label = string("t2") })
+    for f in 0..3 {
+        w.Frame(0.5)
+    }
+    int direction = -1  // chosen at run time: largest order first
+    w.parts.SortBy((a, b) => a.Order() * direction < b.Order() * direction)
+    w.Report()
+    // a counting reporter: an `own` lambda that keeps a copy of `prefix`
+    string prefix = string("seen ")
+    w.report = own (string_view name, int order) => {
+        print(prefix.Length() as int + order)
+    }
+    w.Report()
+    print(mem.LiveBlocks())
+}

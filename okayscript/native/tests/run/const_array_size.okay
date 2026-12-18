@@ -1,0 +1,32 @@
+module constsize
+
+const ROWS = 3
+const COLS = ROWS + 1
+const unsigned long CELLS = 12
+
+struct Grid {
+    public int[COLS] top
+    public int[ROWS][COLS] cells
+}
+
+int[ROWS * 2] doubled
+
+function main() {
+    int[COLS] a
+    print(a.length)                // 4
+    int[CELLS] b
+    print(b.length)                // 12
+    print(doubled.length)          // 6
+    for (unsigned long i = 0; i < a.length; i++) { a[i] = (i * i) as int }
+    int[ROWS][COLS] m
+    print(m.length)                // 3 rows
+    print(m[0].length)             // of 4
+    for (unsigned long r = 0; r < m.length; r++)
+        for (unsigned long c = 0; c < m[r].length; c++) m[r][c] = (r * 10 + c) as int
+    doubled[5] = 7
+    print(doubled[5])
+    var g = Grid { top = a, cells = m }
+    print(g.top[3])                // 9
+    print(g.cells[2][3])           // 23
+    print(g.cells.length)          // 3
+}

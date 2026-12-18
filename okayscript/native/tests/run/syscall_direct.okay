@@ -1,0 +1,12 @@
+module rawsys
+import okay.arch.linux_x64 as sys
+
+function main() {
+    string_view msg = "raw write\n"
+    unsafe {
+        long n = sys.Syscall3(sys.WRITE, 1, msg.Data() as long, msg.Length() as long)
+        print(n)
+        sys.Syscall1(sys.EXIT, 7)
+    }
+    print("not reached")
+}

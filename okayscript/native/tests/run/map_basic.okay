@@ -1,0 +1,98 @@
+module map_basic
+
+
+// okay.collections' Map<K, V> (section 22): whole-number, string_view and string keys; Set (new and replacing), Has, Get, At
+// (change in place), Remove (and setting a removed key again), growing past many sizes, going through every slot,
+// values that need cleanup (Strings, Lists, Boxes); then LiveBlocks() is 0.
+
+function Work() {
+    Map<long, long> m = Map<long, long>()
+    for (long i = 0; i < 20000; i++) {
+        m.Set(i * 7, i)
+    }
+    print(m.Length())
+    print(m.Get(700))
+    print(m.Has(701))
+    m.At(700) += 1000
+    print(m.Get(700))
+    long removed = 0
+    for (long i = 0; i < 20000; i += 2) {
+        if (m.Remove(i * 7)) {
+            removed++
+        }
+    }
+    print(removed)
+    print(m.Remove(0))
+    print(m.Length())
+    for (long i = 0; i < 100; i++) {
+        m.Set(i * 7, -i)  // back again, into slots that held removed keys
+    }
+    print(m.Length())
+    print(m.Get(14))
+    print(m.Get(7))
+    // every slot: the sum of the keys and of the values
+    long keys = 0
+    long vals = 0
+    for (unsigned long s = 0; s < m.Slots(); s++) {
+        if (m.Filled(s)) {
+            keys += m.KeyAt(s)
+            vals += m.ValueAt(s)
+        }
+    }
+    print(keys)
+    print(vals)
+
+    Map<string_view, int> words = Map<string_view, int>()
+    string_view text = "the cat and the dog and the bird"
+    unsigned long start = 0
+    for (unsigned long i = 0; i <= text.length; i++) {
+        if (i == text.length || text[i] == 32) {
+            string_view w = text[start..i]
+            if (words.Has(w)) {
+                words.At(w) += 1
+            } else {
+                words.Set(w, 1)
+            }
+            start = i + 1
+        }
+    }
+    print(words.Length())
+    print(words.Get("the"))
+    print(words.Get("and"))
+    print(words.Get("bird"))
+
+    Map<string, List<int>> lists = Map<string, List<int>>()
+    for i in 0..30 {
+        string key = string("k")
+        key.AppendI64((i % 5) as long)
+        if (!lists.Has(key)) {
+            lists.Set(key, List<int>())
+        } else {
+            lists.At(key).Push(i)
+        }
+    }
+    print(lists.Length())
+    print(lists.Get(string("k3")).Length())
+    print(lists.Get(string("k3")).Get(4))
+    lists.Set(string("k3"), List<int>())  // the old List is cleaned up
+    print(lists.Get(string("k3")).Length())
+
+    Map<unsigned char, Box<long>> boxes = Map<unsigned char, Box<long>>()
+    for (unsigned char b = 0; b < 200; b++) {
+        boxes.Set(b, Box<long>(b as long))
+    }
+    boxes.Remove(5)
+    boxes.At(6).At() = 600
+    print(boxes.Get(6).Get())
+    print(boxes.Length())
+
+    print(HashU64(0))
+    print(HashU64(1))
+    print(HashStr("okay"))
+    print(Hash(-1) == HashU64(18446744073709551615))
+}
+
+function main() {
+    Work()
+    print(LiveBlocks())
+}

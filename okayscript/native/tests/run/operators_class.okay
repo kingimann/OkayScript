@@ -1,0 +1,90 @@
+module operators_class
+import okay.mem
+
+// Operators on classes and on structs that need cleanup (design note 38.7): the same fixed method names as for value
+// structs (Plus, Minus, Times, Divide, Remainder, Negate, Equals, Compare). Each result is a new object or value; the
+// operands and the results made on the way (`a + b + c`) are counted and cleaned up, so nothing is left at the end.
+
+class Vec {
+    public long x
+    public long y
+    public constructor(long a, long b) {
+        x = a
+        y = b
+    }
+    public function Plus(this, Vec o) -> Vec { return Vec(x + o.x, y + o.y) }
+    public function Minus(this, Vec o) -> Vec { return Vec(x - o.x, y - o.y) }
+    public function Times(this, long k) -> Vec { return Vec(x * k, y * k) }
+    public function Negate(this) -> Vec { return Vec(-x, -y) }
+    public function Equals(this, Vec o) -> bool { return x == o.x && y == o.y }
+    public function Compare(this, Vec o) -> int {
+        long a = x * x + y * y
+        long b = o.x * o.x + o.y * o.y
+        if (a < b) return -1
+        if (a > b) return 1
+        return 0
+    }
+}
+
+class Name {
+    string text
+    public constructor(string_view s) {
+        text = string(s)
+    }
+    public function Equals(this, Name o) -> bool {
+        return text.Length() == o.text.Length()
+    }
+}
+
+class Plain {
+    long v
+}
+
+// A struct that owns heap memory: `+` joins two texts into a new one.
+struct Text {
+    public string s
+    public constructor(string_view t) {
+        s = string(t)
+    }
+    public function Plus(this, Text o) -> Text {
+        Text r = Text("")
+        r.s.Append(s.AsStr())
+        r.s.Append(o.s.AsStr())
+        return r
+    }
+    public function Equals(this, Text o) -> bool {
+        return s.Equals(o.s)
+    }
+}
+
+function Run() {
+    Vec a = Vec(1, 2)
+    Vec b = Vec(3, 4)
+    Vec c = a + b + Vec(10, 10) - Vec(1, 1)
+    print(c.x)                    // 13
+    print(c.y)                    // 15
+    Vec d = -(a * 3)
+    print(d.x)                    // -3
+    print(d.y)                    // -6
+    print(a + b == Vec(4, 6))     // true: Equals
+    print(a != b)                 // true
+    print(a < b)                  // true: Compare
+    print(b >= a + Vec(2, 2))     // true (25 and 25)
+    Name x = Name("abc")
+    Name y = Name("xyz")
+    print(x == y)                 // true: Name has Equals, so == calls it
+    Plain p = Plain()
+    Plain q = p
+    print(p == q)                 // true: no Equals, so == is the same object
+    print(p == Plain())           // false
+    Text t = Text("ab") + Text("cd") + Text("ef")
+    print(t.s.AsStr())             // abcdef
+    print(t == Text("abcdef"))    // true
+    print(mem.LiveObjects())      // a, b, c, d, x, y, p (q is p)
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())      // 0
+    print(mem.LiveBlocks())       // 0
+}

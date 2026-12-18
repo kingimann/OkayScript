@@ -1,0 +1,6 @@
+module class_shareable_field
+shareable class Log {
+    string_view name
+}
+function main() {
+}

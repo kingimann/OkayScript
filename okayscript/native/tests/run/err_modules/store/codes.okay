@@ -1,0 +1,10 @@
+module store.codes
+
+public enum Code : unsigned char {
+    Busy = 16,
+    Down = 99,
+}
+
+public function Number(Code c) -> int {
+    return c as int
+}

@@ -1,0 +1,7 @@
+module b25
+
+const LIMIT = 10
+
+function main() {
+    int LIMIT = 3
+}

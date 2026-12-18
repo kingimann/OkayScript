@@ -1,0 +1,33 @@
+module lib
+
+public struct Vec {
+    public float x
+    public float y
+}
+
+public function first(string_view s) -> string_view {
+    return s[0..s.Find(" ") as unsigned long]
+}
+
+public function upper(char c) -> char {
+    if (c >= 'a' && c <= 'z') {
+        return ((c as unsigned int) - 32) as char
+    }
+    return c
+}
+
+public function avg(float a, float b) -> float {
+    return (a + b) / 2.0
+}
+
+public function make(float x, float y) -> Vec {
+    return Vec { x = x, y = y }
+}
+
+public function length_of(string_view s) -> unsigned long {
+    return s.length
+}
+
+public function starts_with_h(string_view s) -> bool {
+    return s.StartsWith("h")
+}

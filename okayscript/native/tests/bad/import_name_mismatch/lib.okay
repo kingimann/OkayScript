@@ -1,0 +1,5 @@
+module wrong
+
+public function something() -> int {
+    return 1
+}

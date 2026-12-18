@@ -1,0 +1,11 @@
+module semis
+
+function add(int a, int b) -> int { return a + b; }
+
+function main() { int x = 1; int y = 2; print(add(x, y)); x = x
+    + 10
+    print(x)
+    print(add(
+        3,
+        4))
+}

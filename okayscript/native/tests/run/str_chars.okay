@@ -1,0 +1,24 @@
+module str_chars
+
+function main() {
+    string_view s = "aé😀z"
+    unsigned long count = 0
+    foreach (c in s) {
+        print(c as unsigned int)
+        count += 1
+    }
+    print(count)
+    foreach (i, c in s) {
+        print(i)
+    }
+    foreach (c in s) {
+        print(c)
+    }
+    string_view empty = ""
+    foreach (c in empty) {
+        print(1)
+    }
+    foreach (c in s[1..3]) {
+        print(c)
+    }
+}

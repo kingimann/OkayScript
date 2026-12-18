@@ -1,0 +1,67 @@
+module class_borrow
+import okay.mem
+
+// Read parameters borrow (design note 38): the reference goes to the call without a count change, so a call costs
+// what a pointer argument costs. A borrowed reference that is kept (stored, returned, captured) is counted then.
+// `own` parameters take a reference over; `return local` moves the local's reference out.
+class Vec {
+    double x
+    double y
+    public constructor(double a, double b) {
+        x = a
+        y = b
+    }
+    public function Dot(Vec o) -> double {
+        return x * o.x + y * o.y
+    }
+    destructor() {
+        print("vec gone")
+    }
+}
+
+class Bag {
+    public List<Vec> items
+    public function Keep(Vec v) {
+        items.Push(v)            // kept: counted here
+    }
+    public function Take(own Vec v) {
+        items.Push(v)            // taken over: no count change
+    }
+}
+
+function Len2(Vec v) -> double {
+    return v.Dot(v)              // the same object borrowed twice
+}
+
+function Same(Vec v) -> Vec {
+    return v                     // a borrowed reference returned: counted
+}
+
+function Fresh() -> Vec {
+    Vec v = Vec(1.0, 1.0)
+    return v                     // moved out
+}
+
+function Run() {
+    Vec a = Vec(3.0, 4.0)
+    print(Len2(a))               // 25.0
+    Vec b = Same(a)
+    print(b == a)                // true
+    Bag bag = Bag()
+    bag.Keep(a)
+    bag.Take(Fresh())
+    bag.Take(own b)              // b's reference goes to the bag
+    print(bag.items.Length())    // 3
+    print(mem.LiveObjects())     // 3: a, the fresh Vec and the bag
+    double s = 0.0
+    for (long i = 0; i < 1000; i++) {
+        s = s + Len2(a)          // no counting in the loop
+    }
+    print(s)
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

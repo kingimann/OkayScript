@@ -1,0 +1,13 @@
+module dowhilemoved
+
+function Keep(own string s) {
+}
+
+function main() {
+    string s = string("x")
+    int i = 0
+    do {
+        Keep(s)
+        i++
+    } while (i < 3)
+}

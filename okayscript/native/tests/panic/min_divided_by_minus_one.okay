@@ -1,0 +1,7 @@
+module p8
+
+function main() {
+    int m = -2147483648
+    int d = -1
+    print(m / d)
+}

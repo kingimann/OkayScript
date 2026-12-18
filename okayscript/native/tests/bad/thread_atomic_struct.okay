@@ -1,0 +1,11 @@
+module thread_atomic_struct
+import okay.sync
+
+struct Pair {
+    long a
+    long b
+}
+
+function main() {
+    sync.Atomic<Pair> p = sync.Atomic<Pair>(Pair())
+}

@@ -1,0 +1,9 @@
+module dowithoutwhile
+
+function main() {
+    int a = 0
+    do {
+        a++
+    }
+    print(a)
+}

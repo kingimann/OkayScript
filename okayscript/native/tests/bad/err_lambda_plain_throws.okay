@@ -1,0 +1,10 @@
+module err_lambda_plain_throws
+// A lambda throws only where a throwing function type is wanted.
+enum E {
+    Fail,
+}
+function main() {
+    (long) => long f = (long v) => {
+        throw E.Fail
+    }
+}

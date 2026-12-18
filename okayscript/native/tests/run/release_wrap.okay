@@ -1,0 +1,23 @@
+module wrap
+
+// Built with --release: + - * and unary - wrap instead of panicking.
+function main() {
+    int a = 2147483647
+    a = a + 1
+    print(a)
+    unsigned char b = 0
+    b = b - 1
+    print(b)
+    long c = 9223372036854775807
+    c += 1
+    print(c)
+    unsigned long d = 4294967296
+    d = d * d
+    print(d)
+    int e = -2147483648
+    print(-e)
+    short f = 300
+    print(f * f)                 // 90000 mod 65536
+    var g = (e as long) * 2
+    print(g)
+}

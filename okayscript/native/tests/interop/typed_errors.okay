@@ -1,0 +1,59 @@
+module typed_errors
+
+// Typed errors in an object for a C++ program (design note 35): functions inside throw and pass errors up; the
+// `export "C"` functions cannot throw (C cannot see the error), so they turn it into what C can read: a value instead
+// (`catch`), or the case's number from a `try` block.
+
+enum DivError {
+    ByZero,
+    TooBig(int limit),
+}
+
+function Div(long a, long b) -> long throws DivError {
+    if (b == 0) {
+        throw DivError.ByZero
+    }
+    if (a > 1000000) {
+        throw DivError.TooBig(1000000)
+    }
+    return a / b
+}
+
+function Describe(long a, long b) -> string throws DivError {
+    string s = string("quotient ")
+    s.AppendI64(try Div(a, b))
+    return s
+}
+
+export "C" function okay_div_or(long a, long b, long fallback) -> long {
+    return Div(a, b) catch fallback
+}
+
+// 0 when it worked (the quotient in *out), else 1 + the error case (ByZero 1, TooBig 2)
+export "C" function okay_div_code(long a, long b, ptr<long> out) -> int {
+    try {
+        long q = try Div(a, b)
+        unsafe {
+            *out = q
+        }
+        return 0
+    } catch (DivError e) {
+        match (e) {
+            ByZero => return 1
+            TooBig(limit) => return 2
+        }
+    }
+}
+
+// the length of the description, or -1; the Strings are cleaned up on both paths
+export "C" function okay_describe_length(long a, long b) -> long {
+    string d = Describe(a, b) catch string("")
+    if (d.Length() == 0) {
+        return -1
+    }
+    return d.Length() as long
+}
+
+export "C" function okay_live_blocks() -> long {
+    return LiveBlocks()
+}

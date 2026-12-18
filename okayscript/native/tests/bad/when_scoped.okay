@@ -1,0 +1,8 @@
+module when_scoped
+// A `when` inside a function is a block: its names end with it.
+function main() {
+    when debug || release {
+        int x = 1
+    }
+    print(x)
+}

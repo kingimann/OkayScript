@@ -1,0 +1,6 @@
+module m
+
+function F(ref this) { }
+
+function main() {
+}

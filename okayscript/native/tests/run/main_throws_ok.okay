@@ -1,0 +1,19 @@
+module main_throws_ok
+
+// A `main` that may throw but does not: it ends as any `main` does, with its own result as the exit code.
+enum E {
+    Bad,
+}
+
+function Half(int n) -> int throws E {
+    if (n % 2 != 0) {
+        throw E.Bad
+    }
+    return n / 2
+}
+
+function main() -> int throws E {
+    int h = try Half(14)
+    print(h)
+    return h - 7
+}

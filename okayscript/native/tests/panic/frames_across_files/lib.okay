@@ -1,0 +1,9 @@
+module lib
+
+public function pick(int[3] a, int i) -> int {
+    return a[i]
+}
+
+public function twice(int[3] a, int i) -> int {
+    return pick(a, i) * 2
+}

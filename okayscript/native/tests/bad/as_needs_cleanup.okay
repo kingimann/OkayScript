@@ -1,0 +1,13 @@
+module as_needs_cleanup
+// `as` copies the struct out, so it is only for structs without cleanup (section 29).
+interface Shape {
+    function Area(this) -> double
+}
+struct Tag : Shape {
+    public string s
+    public function Area(this) -> double { return 1.0 }
+}
+function main() {
+    Shape x = Tag { s = string("a") }
+    Tag? t = x as Tag
+}

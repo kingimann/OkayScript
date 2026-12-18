@@ -1,0 +1,46 @@
+module class_generic
+import okay.mem
+
+// A generic class (design note 38): each instance is its own class with its own cleanup.
+class Cell<T> {
+    public T value
+    public long reads
+    public constructor(own T v) {
+        value = v
+    }
+    public function Read(ref this) -> T {
+        reads += 1
+        return value
+    }
+}
+
+class Name {
+    string text
+    public constructor(string_view s) {
+        text = string(s)
+    }
+    public function Equals(this, Name o) -> bool {
+        return text.Length() == o.text.Length()
+    }
+}
+
+function Run() {
+    Cell<long> a = Cell<long>(5)
+    print(a.Read() + a.Read())   // 10
+    print(a.reads)               // 2
+    Cell<string> s = Cell<string>(string("hello"))
+    s.value.Append(" there")
+    print(s.value.Length())      // 11
+    Cell<Name> n = Cell<Name>(Name("abc"))
+    Name x = n.Read()
+    Name y = Name("xyz")
+    print(x.Equals(y))           // true: same length
+    Cell<Name> m = n
+    print(m.reads)               // 1
+}
+
+function main() {
+    Run()
+    print(mem.LiveObjects())
+    print(mem.LiveBlocks())
+}

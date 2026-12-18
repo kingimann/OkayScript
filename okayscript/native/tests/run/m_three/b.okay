@@ -1,0 +1,9 @@
+module b
+
+public function base() -> int {
+    return 10
+}
+
+public function twice(int v) -> int {
+    return v * 2
+}

@@ -1,0 +1,1 @@
+bad/err_func_value.okay:18:17: error OS2002: expected (int) => int, found (int) => int throws E

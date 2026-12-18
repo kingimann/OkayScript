@@ -1,0 +1,8 @@
+module selfref
+
+struct Node {
+    int value
+    Node next
+}
+
+function main() {}

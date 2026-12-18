@@ -1,0 +1,62 @@
+module gen
+
+function Max<T>(T a, T b) -> T {
+    if (a > b) return a
+    return b
+}
+
+struct Pair<A, B> {
+    public A first
+    public B second
+    public function Second() -> B { return second }
+    public function SetFirst(ref this, A v) { first = v }
+    public function Swapped() -> Pair<B, A> { return Pair<B, A> { first = second, second = first } }
+}
+
+enum Maybe<T> { Some(T value), Nothing }
+
+function Or<T>(Maybe<T> m, T other) -> T {
+    match (m) {
+        Some(v) => return v
+        Nothing => return other
+    }
+}
+
+function Sum<T>(T[] xs) -> T {
+    T total = T()
+    foreach (x in xs) total += x
+    return total
+}
+
+struct Counter {
+    public int n
+    public constructor(int start) { n = start }
+}
+
+function main() {
+    print(Max(3, 7))
+    print(Max<long>(10, -2))
+    print(Max(2.5, 1.5))
+    print(Max('a', 'z'))
+    var p = Pair<int, string_view> { first = 1, second = "one" }
+    print(p.Second())
+    p.SetFirst(5)
+    print(p.first)
+    var q = p.Swapped()
+    print(q.second)
+    print(q.first)
+    print(Or(Maybe.Some(42), 0))
+    print(Or(Maybe<long>.Nothing, 9))
+    Maybe<unsigned char> m = Maybe.Nothing
+    print(Or(m, 3 as unsigned char))
+    long[4] a = [1, 2, 3, 4]
+    print(Sum(a))
+    double[2] b = [0.5, 0.25]
+    print(Sum(b))
+    print(SizeOf<Pair<int, string_view>>())
+    var c = Counter(41)
+    print(c.n + 1)
+    var z = Pair<long, long>()
+    print(z.first + z.second)
+    print(int())
+}

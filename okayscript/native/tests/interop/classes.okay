@@ -1,0 +1,46 @@
+module classes
+
+// Classes inside an object file (design note 38, section 21): the C++ side only sees numbers; the objects, their
+// counts and their cleanup stay on the OkayScript side.
+class Node {
+    public long value
+    public weak Node parent
+    public List<Node> children
+    public constructor(long v) {
+        value = v
+    }
+    public function Sum() -> long {
+        long s = value
+        for i in 0..children.Length() {
+            s += children.Get(i).Sum()
+        }
+        return s
+    }
+}
+
+// Builds a root with n children, checks a child's weak parent, then lets the root go while one child is still held.
+export "C" function okay_tree(long n) -> long {
+    Node keep = Node(-1)
+    long sum = 0
+    long parent = -1
+    {
+        Node r = Node(0)
+        for (long i = 1; i <= n; i++) {
+            Node c = Node(i)
+            c.parent = r
+            r.children.Push(c)
+        }
+        sum = r.Sum()
+        keep = r.children.Get(r.children.Length() - 1)
+        match (keep.parent) {
+            Has(p) => parent = p.value
+            None => parent = -2
+        }
+    }
+    long after = 1
+    match (keep.parent) {     // the root has ended: the child's weak parent is gone
+        Has(p) => after = 1
+        None => after = 0
+    }
+    return sum * 100 + parent * 10 + after + keep.value * 1000000
+}

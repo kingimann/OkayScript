@@ -1,0 +1,114 @@
+module list_basic
+
+
+// okay.collections' List<T> (section 22): Push, Pop, At (change in place), Get (read), Insert, RemoveAt, Swap, Clear,
+// Sort (introsort: a sorted, a reversed and a pseudo-random list, and many equal values), a List of Strings and a List
+// of Lists (items that need cleanup), checked with sums; then LiveBlocks() is 0.
+
+function Next(ref unsigned long seed) -> unsigned long {
+    // a linear congruential step (Knuth's MMIX constants), wrapping
+    seed = (seed *% 6364136223846793005) +% 1442695040888963407
+    return seed >> 33
+}
+
+function Sorted(List<long> l) -> bool {
+    for (unsigned long i = 1; i < l.Length(); i++) {
+        if (l.Get(i) < l.Get(i - 1)) {
+            return false
+        }
+    }
+    return true
+}
+
+function Total(List<long> l) -> long {
+    long t = 0
+    foreach (item in l) {
+        t += item
+    }
+    return t
+}
+
+function Work() {
+    List<long> l = List<long>()
+    for (long i = 0; i < 10; i++) {
+        l.Push(i * i)
+    }
+    print(l.Length())
+    print(l.Get(9))
+    l.At(0) = 1000
+    l.At(1) += 5
+    print(Total(l))
+    l.Insert(0, -1)
+    l.Insert(l.Length(), -2)
+    print(l.Get(0))
+    print(l.Get(11))
+    print(l.RemoveAt(1))
+    print(l.Pop())
+    l.Swap(0, 1)
+    print(l.Get(0))
+    print(l.Length())
+    l.Clear()
+    print(l.Length())
+
+    // sorting
+    List<long> up = List<long>()
+    List<long> down = List<long>()
+    List<long> mixed = List<long>()
+    List<long> same = List<long>()
+    unsigned long seed = 42
+    for (long i = 0; i < 5000; i++) {
+        up.Push(i)
+        down.Push(5000 - i)
+        mixed.Push((Next(ref seed) % 100000) as long)
+        same.Push(i % 3)
+    }
+    long before = Total(mixed)
+    up.Sort()
+    down.Sort()
+    mixed.Sort()
+    same.Sort()
+    print(Sorted(up))
+    print(Sorted(down))
+    print(Sorted(mixed))
+    print(Sorted(same))
+    print(Total(mixed) == before)
+    print(mixed.Get(0))
+    print(mixed.Get(4999))
+
+    List<double> fl = List<double>()
+    fl.Push(2.5)
+    fl.Push(-1.25)
+    fl.Push(0.5)
+    fl.Sort()
+    print(fl.Get(0))
+    print(fl.Get(2))
+
+    // items that need cleanup
+    List<string> words = List<string>()
+    words.Push(string("alpha"))
+    words.Push(string("beta"))
+    words.At(1).Append("-two")
+    words.Insert(0, string("zero"))
+    print(words.Get(2).AsStr())
+    string w = words.RemoveAt(0)
+    print(w.AsStr())
+    print(words.Length())
+
+    List<List<int>> grid = List<List<int>>()
+    for r in 0..4 {
+        List<int> row = List<int>()
+        for c in 0..5 {
+            row.Push(r * 10 + c)
+        }
+        grid.Push(row)
+    }
+    grid.At(2).At(3) = -1
+    print(grid.Get(2).Get(3))
+    print(grid.Get(3).Get(4))
+    print(LiveBlocks() > 0)
+}
+
+function main() {
+    Work()
+    print(LiveBlocks())
+}

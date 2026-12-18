@@ -1,0 +1,34 @@
+module geometry
+
+struct Vec2 {
+    public long x
+    public long y
+    public function LengthSq() -> long { return x * x + y * y }
+    public function Scale(ref this, long k) { x *= k; y *= k }
+    public function Plus(Vec2 o) -> Vec2 { return Vec2 { x = x + o.x, y = this.y + o.y } }
+    public function Twice() -> long { return LengthSq() * 2 }
+    public function Moved(own this, long d) -> Vec2 { x += d; return this }
+}
+
+function Bump(ref long n, long by) { n += by }
+
+function main() {
+    var a = Vec2 { x = 3, y = 4 }
+    var b = a
+    b.Scale(2)
+    print(a.LengthSq())
+    print(b.LengthSq())
+    print(a.Plus(b).x)
+    print(a.Twice())
+    Vec2[2] arr = [a, b]
+    arr[1].Scale(10)
+    print(arr[1].x)
+    var c = a.Moved(5)
+    print(c.x)
+    print(a.x)
+    long n = 1
+    Bump(ref n, 41)
+    print(n)
+    Bump(ref arr[0].y, 1)
+    print(arr[0].y)
+}

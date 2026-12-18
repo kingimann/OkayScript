@@ -1,0 +1,6 @@
+module needsunsafe
+
+function main() {
+    int x = 1
+    ptr<int> p = &x
+}

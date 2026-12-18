@@ -1,0 +1,6 @@
+module b8
+
+function main() {
+    int n = 4
+    int[n] a
+}

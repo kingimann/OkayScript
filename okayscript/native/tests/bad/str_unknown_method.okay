@@ -1,0 +1,6 @@
+module b20
+
+function main() {
+    string_view s = "abc"
+    print(s.size())
+}

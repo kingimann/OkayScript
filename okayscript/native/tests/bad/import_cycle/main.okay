@@ -1,0 +1,6 @@
+module mc
+import a
+
+function main() {
+    print(a.one())
+}

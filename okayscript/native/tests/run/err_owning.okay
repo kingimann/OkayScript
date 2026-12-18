@@ -1,0 +1,90 @@
+module err_owning
+import okay.mem
+
+// An error that owns something (design note 54): here a string. It travels in the caller's slot like an error over
+// 8 bytes, so it is moved, never copied as plain bytes: `catch value` drops the error it does not use, a `catch (E e)`
+// variable is cleaned up at the end of its block unless moved out, and a rethrow moves it on. Every heap block made is
+// freed: LiveBlocks() is 0 at the end.
+enum LoadError {
+    NotFound(string path),
+    Short(long got),
+}
+
+// A small error that owns something: a Box is 8 bytes but needs cleanup, so it goes through the slot too.
+enum Tiny {
+    Held(Box<long> v),
+}
+
+function Load(string_view path, long size) -> long throws LoadError {
+    if (size < 0) {
+        throw LoadError.NotFound(string(path))
+    }
+    if (size < 4) {
+        throw LoadError.Short(size)
+    }
+    return size
+}
+
+function LoadTwice(string_view a, string_view b) -> long throws LoadError {
+    return (try Load(a, 10)) + (try Load(b, -1))
+}
+
+function Show(LoadError e) {
+    match (e) {
+        NotFound(path) => print(path.AsStr())
+        Short(got) => print(got)
+    }
+}
+
+function Rethrow(string_view path) -> long throws LoadError {
+    try {
+        return try Load(path, -1)
+    } catch (LoadError e) {
+        print("rethrow")
+        throw e
+    }
+}
+
+function Small(long n) -> long throws Tiny {
+    if (n > 0) {
+        throw Tiny.Held(Box<long>(n))
+    }
+    return 0
+}
+
+function main() {
+    print(Load("a.txt", 8) catch -1)          // 8
+    print(Load("b.txt", -1) catch -1)         // -1: the string is dropped
+    try {
+        print(try LoadTwice("c.txt", "d.txt"))
+    } catch (LoadError e) {
+        Show(e)                               // d.txt
+    }
+    try {
+        print(try Load("e.txt", 2))
+    } catch (LoadError e) {
+        Show(e)                               // 2
+    }
+    try {
+        print(try Rethrow("f.txt"))
+    } catch (LoadError e) {
+        match (e) {
+            NotFound(path) => print(path.Length())   // 5
+            Short(got) => print(got)
+        }
+    }
+    try {
+        print(try Load("g.txt", -1))
+    } catch (LoadError e) {
+        print("not used")                     // e is cleaned up at the end of this block
+    }
+    print(Small(3) catch -1)                  // -1
+    try {
+        print(try Small(4))
+    } catch (Tiny t) {
+        match (t) {
+            Held(v) => print(v.Get())         // 4
+        }
+    }
+    print(mem.LiveBlocks())                   // 0
+}

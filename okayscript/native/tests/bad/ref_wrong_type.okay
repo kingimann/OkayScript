@@ -1,0 +1,8 @@
+module m
+
+function Inc(ref long n) { n++ }
+
+function main() {
+    int a = 1
+    Inc(ref a)
+}

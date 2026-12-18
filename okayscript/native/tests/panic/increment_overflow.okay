@@ -1,0 +1,8 @@
+module p17
+
+function main() {
+    signed char c = 126
+    c++
+    print(c)
+    c++
+}

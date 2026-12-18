@@ -1,0 +1,7 @@
+module class_c_boundary
+class Node {
+    long v
+}
+extern "C" function Measure(Node n) -> long
+function main() {
+}

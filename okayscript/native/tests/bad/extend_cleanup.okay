@@ -1,0 +1,10 @@
+module extend_cleanup
+// Init and Cleanup belong in the struct's own declaration.
+struct P {
+    long x
+}
+extend P {
+    destructor() {
+    }
+}
+function main() {}

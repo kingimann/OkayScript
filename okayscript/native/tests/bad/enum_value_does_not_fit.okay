@@ -1,0 +1,6 @@
+module m
+
+enum Small : unsigned char { A, B = 300 }
+
+function main() {
+}

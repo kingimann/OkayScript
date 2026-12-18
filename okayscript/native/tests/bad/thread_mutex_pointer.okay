@@ -1,0 +1,7 @@
+module thread_mutex_pointer
+import okay.sync
+
+sync.Mutex<ptr<unsigned char>> m
+
+function main() {
+}

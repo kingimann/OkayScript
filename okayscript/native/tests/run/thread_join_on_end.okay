@@ -1,0 +1,21 @@
+module thread_join_on_end
+import okay.thread
+import okay.sync
+
+// A Handle that ends without Join waits for its thread there: after the statement or the block, the work is done.
+sync.Atomic<long> done
+
+function Work(long n) {
+    for i in 0..n {
+        done.Add(1, sync.Order.Relaxed)
+    }
+}
+
+function main() {
+    spawn Work(30000)
+    print(done.Load(sync.Order.SeqCst))
+    {
+        var h = spawn Work(20000)
+    }
+    print(done.Load(sync.Order.SeqCst))
+}

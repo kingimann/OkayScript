@@ -1,0 +1,6 @@
+module p13
+
+function main() {
+    long m = -9223372036854775807 - 1
+    print(-m)
+}

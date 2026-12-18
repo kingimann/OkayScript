@@ -1,0 +1,13 @@
+module m
+
+struct P {
+    int x
+    public function Bump(ref this) { x++ }
+}
+
+function Use(P p) {
+    p.Bump()
+}
+
+function main() {
+}

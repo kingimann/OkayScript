@@ -1,0 +1,18 @@
+module constraint_unmet
+// A type argument must implement the constraint (OS2062, section 29).
+interface Shape {
+    function Area(this) -> double
+}
+struct Circle : Shape {
+    double r
+    public function Area(this) -> double { return r }
+}
+struct Rock {
+    public int w
+}
+function F<T: Shape>(T s) -> double {
+    return s.Area()
+}
+function main() {
+    print(F(Rock { w = 1 }))
+}

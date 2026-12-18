@@ -1,0 +1,10 @@
+module process_args_on_windows
+import okay.arch.linux_x64 as sys
+
+// okay.arch.linux_x64's ProcessArgs on windows-x64: refused while compiling (OS2031). Windows gives main no argc and
+// argv; okay.os.Args reads GetCommandLineW there instead (design note 28).
+function main() {
+    unsafe {
+        print(sys.ProcessArgs() as unsigned long)
+    }
+}

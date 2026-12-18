@@ -1,0 +1,5 @@
+module voidmain
+
+function main() {
+    print("void main exits with 0")
+}
