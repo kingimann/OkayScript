@@ -4356,14 +4356,31 @@ export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
 
 A `View` is the address of a UIKit object. It is not counted by OkayScript: a view lives as long as something holds it
 (the view it is in, a screen, `objc.Retain`), as in Objective-C, and one used after that is undefined. Everything runs on
-the main thread.
+the main thread. So `After` does not hold the views its handler captured: `objc.Retain` one that may be gone by then.
+
+What some of them do that their names do not say:
+
+- `OnAppear` has one handler a screen; another takes its place. The handlers of `Dismiss`, `After` and `Ask` end once they
+  have run (`Ask`: whichever button is pressed).
+- `PickPhoto` runs its handler when the photos are gone from the screen, so it may show an `Ask`. `Retain` the picture to
+  keep it.
+- `Shrink` gives whole-number sides of 1 or more, on white where the picture is see-through, and 0 for no picture or an
+  empty one.
+- `Size` may be called again to change a size. A `Field` and a `SymbolButton` are at least 44 points high until then (the
+  button also 44 wide), and grow with the person's text size.
+- For VoiceOver: `SetLabel` and `OnTap` make a view one element, so the views in it are no longer read one by one; `OnTap`
+  makes it a button; a `SymbolButton`'s title is its value; a `Field` is called by its placeholder.
+- A list remembers the heights of the rows it has shown, so that `Reload` does not make it jump.
 
 **okay.ios.objc** is the bridge below it, for what okay.ios has no function for: `Send(object, "selector:", ...)` with up
 to four objects or whole numbers, `SendF` and `SendMixed` with `CGFloat`s, `Is`, `Number` and `RectOf` for the answers
 that are not those, `Text`/`String` and `Data`/`Bytes` for NSString and NSData, `NewClass`, `Method`, `Conform` and
 `Register` for a class whose methods are `export "C"` functions, `Target` and `Block` to hand an `own` lambda to Apple's
 code, and `Attach`/`Attached`. The number and kinds of a message's arguments are not checked; a selector the object does
-not have ends the program. `Block`s are never freed, so make them for things a person does, not in a loop.
+not have ends the program. A `Target` given a name replaces, and ends, the owner's earlier one of that name. A `Block` is
+never freed and what its handler gets is undefined when Apple's code passes nothing; `BlockOnce` is for a block that is
+called once (a completion, a timer) and ends its handler after it ran, and `BlockInstead(once)` ends that handler unrun,
+for the other of two choices. Only a block's own 56 bytes stay.
 
 ## okay.supabase
 

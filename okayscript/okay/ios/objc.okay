@@ -253,8 +253,9 @@ public function Call(long kept, long with) {
     }
 }
 
-// An object that runs `handler` with the sender when a control sends it `fire:`, kept for as long as `owner` lives.
-public function Target(Id owner, own Handler handler) -> Id {
+// An object that runs `handler` with the sender when a control sends it `fire:`, kept for as long as `owner` lives. With a
+// `name` it is Attached to `owner` under that name only, so the next one of the same name ends it (once it is not running).
+public function Target(Id owner, own Handler handler, string_view name = "") -> Id {
     if (Class("OkayTarget") == 0) {
         Id made = NewClass("OkayTarget", "NSObject")
         unsafe {
@@ -266,7 +267,8 @@ public function Target(Id owner, own Handler handler) -> Id {
     unsafe {
         Id target = Auto(class_createInstance(Class("OkayTarget"), 8))
         *(object_getIndexedIvars(target)) = Keep(handler) as unsigned long
-        objc_setAssociatedObject(owner, target, target, 1)   // the target its own key; OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        // OBJC_ASSOCIATION_RETAIN_NONATOMIC; without a name the target is its own key
+        objc_setAssociatedObject(owner, if (name.length > 0) Selector(name) else target, target, 1)
         return target
     }
 }
@@ -284,9 +286,32 @@ export "C" function okay_ios_fire(long self, long _selector, long sender) {
     }
 }
 
-// A block that runs `handler` with its first argument (0 when Apple calls it with none). It is a global block (Clang's
-// specification: BLOCK_IS_GLOBAL), so Block_copy gives the same one back; it is kept for the program's life.
+// A block that runs `handler` with its first argument, which must be an object, an address or a whole number; when Apple
+// calls the block with none, what the handler is given is undefined (whatever the register held), so do not use it. It is
+// a global block (Clang's specification: BLOCK_IS_GLOBAL), so Block_copy gives the same one back; it and its handler are
+// kept for the program's life. For a block Apple calls once, use BlockOnce.
 public function Block(own Handler handler) -> long {
+    unsafe {
+        return MakeBlock(okay_ios_block as ptr<unsigned char>, Keep(handler))
+    }
+}
+// The same for a block that is called at most once (a completion, a timer that does not repeat): `handler` and what it
+// captured end when it has run; a second call does nothing. The block's own 56 bytes stay: nothing tells when Apple's code
+// has let go of a global block.
+public function BlockOnce(own Handler handler) -> long {
+    unsafe {
+        return MakeBlock(okay_ios_block_once as ptr<unsigned char>, Keep(handler))
+    }
+}
+// A block that ends the handler of `once` (from BlockOnce) without running it: for the other choice where only one of two
+// blocks is called.
+public function BlockInstead(long once) -> long {
+    unsafe {
+        return MakeBlock(okay_ios_block_instead as ptr<unsigned char>, once)
+    }
+}
+// A global block whose code is `code`, with `value` after its header.
+function MakeBlock(ptr<unsigned char> code, long value) -> long {
     unsafe {
         ptr<long> d = mem.Alloc(16) as ptr<long>   // the descriptor: a reserved word and the block's size
         d[0] = 0
@@ -294,14 +319,33 @@ public function Block(own Handler handler) -> long {
         ptr<long> b = mem.Alloc(40) as ptr<long>
         b[0] = Address("_NSConcreteGlobalBlock")
         b[1] = 1 << 28
-        b[2] = (okay_ios_block as ptr<unsigned char>) as long
+        b[2] = code as long
         b[3] = d as long
-        b[4] = Keep(handler)
+        b[4] = value
         return b as long
     }
 }
 export "C" function okay_ios_block(ptr<long> block, long with) {
     unsafe {
         Call(block[4], with)
+    }
+}
+// The handler of a BlockOnce, which the block has no more.
+function TakeOnce(long once) -> long {
+    unsafe {
+        ptr<long> b = once as ptr<long>
+        long kept = b[4]
+        b[4] = 0
+        return kept
+    }
+}
+export "C" function okay_ios_block_once(long block, long with) {
+    long kept = TakeOnce(block)
+    Call(kept, with)
+    Forget(kept)
+}
+export "C" function okay_ios_block_instead(ptr<long> block, long _with) {
+    unsafe {
+        Forget(TakeOnce(block[4]))
     }
 }
