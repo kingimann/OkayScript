@@ -1,0 +1,25 @@
+module app
+import okay.ios
+import okay.ios.objc
+
+// A small iPhone app with most kinds of call the bridge makes: run_ios.sh compiles it and checks the object file. (It runs
+// only on an iPhone or in Apple's simulator.)
+extern "C" {
+    function okay_test_rect(objc.Rect r, long after) -> objc.Rect
+}
+const string_view kHello = "Hello, iPhone"
+
+export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
+    return ios.Start(argc, argv, own () => ios.Screen("Hello", own (ios.View screen) => {
+        ios.View column = ios.Column(12.0)
+        ios.Add(column, ios.Label(kHello, ios.Style.Title))
+        List<string> words = List<string>()
+        ios.View list = ios.Lines(own () => words.Length() as long, own (long row) => ios.Label($"row {row}".AsStr()), own (long row) => { print(row) })
+        ios.Add(column, list)
+        ios.Add(column, ios.Button("Tap me", own (ios.View _b) => { ios.Rebuild(screen) }))
+        unsafe {
+            print(okay_test_rect(objc.Rect { x = 1.0, y = 2.0, width = 3.0, height = 4.0 }, 5).width)
+        }
+        ios.Fill(ios.Body(screen), column)
+    }))
+}

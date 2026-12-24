@@ -3042,6 +3042,13 @@ private:
                      "a function at the JavaScript boundary on wasm32 takes at most 6 parameters (it has " +
                          std::to_string(count) + "); pass a pointer to a struct of them");
         }
+        if (IsIos(target)) {
+            // Apple's arm64 convention differs from AAPCS64 in two places (Apple, "Writing ARM64 code for Apple
+            // platforms"): `...` arguments all go on the stack, and narrow ones there are packed.
+            if (fd.variadic)
+                Fail("OS2040", fd.line, fd.col,
+                     "C's `...` is not done for " + std::string(TargetName(target)) + ": Apple passes those arguments another way");
+        }
         auto prev = cSymbols.find(fd.name);
         if (prev != cSymbols.end())
             Fail("OS2042", fd.line, fd.col, "the C name `" + fd.name + "` is already used (" + prev->second + ")");
@@ -12372,7 +12379,10 @@ private:
         case ExprKind::Name:
             if (e.var >= 0 && e.global < 0 && SeesText(e.ty)) {
                 const VarInfo& vi = fn->vars[static_cast<std::size_t>(e.var)];
-                if (Outside(e.var)) AddRoot(out, kRootCaller);
+                // A function value given with `own` holds no views: every call that gives one away checked it (OS2158,
+                // ViewCallCheck), so it can be given on and kept in another `own` lambda.
+                const bool ownFunction = vi.isParam && vi.mode == ParamMode::Own && e.ty->kind == Type::Kind::Func;
+                if (Outside(e.var) && !ownFunction) AddRoot(out, kRootCaller);
                 for (int r : vi.viewRoots) AddRoot(out, r);
                 if (vi.isRef && vi.lentFrom >= 0) {  // a `match` name inside a variable: that variable's views
                     for (int r : fn->vars[static_cast<std::size_t>(vi.lentFrom)].viewRoots) AddRoot(out, r);

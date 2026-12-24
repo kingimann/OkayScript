@@ -1,0 +1,307 @@
+module okay.ios.objc
+import okay.mem as mem
+
+// okay.ios.objc: Apple's Objective-C runtime from OkayScript, for `--target ios-arm64` and `ios-sim-arm64`: send any
+// message to any object, make classes whose methods are OkayScript functions, and hand an `own` lambda to Apple's code as
+// a block or as the target of a control. okay.ios is written on it; a program needs it for what okay.ios does not have.
+//
+//   objc.Id label = objc.New("UILabel")
+//   objc.Send(label, "setText:", objc.Text("Hello"))
+//   objc.SendF(label, "setAlpha:", 0.5)
+//
+// An Id is an object's address (0: nil; messages to nil do nothing and give 0). What New, Text and most messages give is
+// autoreleased: it lives until the current event has been handled, or for as long as something holds it (a view holds the
+// views in it). Retain keeps one longer and Release lets it go. The runtime does not check a message's arguments: as in
+// Objective-C with a cast, a wrong one is undefined, and a selector the object lacks ends the program. Main thread only.
+//
+// Our own code, written from Apple's "Objective-C Runtime" reference, "Writing ARM64 code for Apple platforms" (a message
+// is a call of objc_msgSend with the method's own signature; whole numbers and addresses go in x0-x7 and CGFloats,
+// CGPoint, CGSize, CGRect and UIEdgeInsets in d0-d7, each kind counted on its own) and Clang's "Block Implementation
+// Specification".
+
+public type Id = long
+
+public struct Rect : Copying {
+    public double x
+    public double y
+    public double width
+    public double height
+}
+
+extern "C" {
+    function objc_getClass(ptr<unsigned char> name) -> long
+    function sel_registerName(ptr<unsigned char> name) -> long
+    function objc_msgSend()
+    function objc_msgSendSuper()
+    function objc_allocateClassPair(long parent, ptr<unsigned char> name, unsigned long extra) -> long
+    function objc_registerClassPair(long made)
+    function objc_setAssociatedObject(long object, long key, long value, long policy)
+    function objc_getAssociatedObject(long object, long key) -> long
+    function class_addMethod(long made, long selector, long code, ptr<unsigned char> types) -> bool
+    function class_addProtocol(long made, long protocol) -> bool
+    function class_createInstance(long made, unsigned long extra) -> long
+    function objc_getProtocol(ptr<unsigned char> name) -> long
+    function object_getIndexedIvars(long object) -> ptr<unsigned long>
+    function objc_retain(long object) -> long
+    function objc_release(long object)
+    function objc_autorelease(long object) -> long
+    function objc_autoreleasePoolPush() -> long
+    function objc_autoreleasePoolPop(long pool)
+    function dlsym(long handle, ptr<unsigned char> name) -> long
+}
+
+// `s` with the 0 byte C wants after it.
+function CText(string_view s) -> string {
+    string out = string(s)
+    out.PushByte(0)
+    return out
+}
+
+public function Selector(string_view name) -> long {
+    string c = CText(name)
+    unsafe {
+        return sel_registerName(c.AsStr().Data())
+    }
+}
+
+public function Class(string_view name) -> Id {
+    string c = CText(name)
+    unsafe {
+        return objc_getClass(c.AsStr().Data())
+    }
+}
+
+// The message `selector` to `to`, with up to four arguments that are objects or whole numbers (true is 1). Its answer
+// when that is an object or a whole number.
+public function Send(Id to, string_view selector, long a = 0, long b = 0, long c = 0, long d = 0) -> long {
+    long s = Selector(selector)
+    unsafe {
+        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, long, long) => long
+        return f(to, s, a, b, c, d)
+    }
+}
+
+// The same for arguments that are CGFloats, or structs of them in order (a CGSize is two, a CGRect or insets four).
+public function SendF(Id to, string_view selector, double x, double y = 0.0, double z = 0.0, double w = 0.0) -> long {
+    return SendMixed(to, selector, 0, 0, x, y, z, w)
+}
+
+// Both kinds in one message: the whole numbers and objects in their order, then the CGFloats in theirs, however the
+// method mixes them.
+public function SendMixed(Id to, string_view selector, long a, long b, double x, double y = 0.0, double z = 0.0, double w = 0.0) -> long {
+    long s = Selector(selector)
+    unsafe {
+        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, double, double, double, double) => long
+        return f(to, s, a, b, x, y, z, w)
+    }
+}
+
+// A message that answers BOOL or CGFloat.
+public function Is(Id to, string_view selector, long a = 0, long b = 0) -> bool {
+    return (Send(to, selector, a, b) & 255) != 0
+}
+public function Number(Id to, string_view selector, long a = 0) -> double {
+    long s = Selector(selector)
+    unsafe {
+        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long) => double
+        return f(to, s, a)
+    }
+}
+// A property that is a CGRect, or a CGSize or CGPoint (its two numbers in x and y), read through key-value coding, which
+// boxes it in an NSValue: a C function pointer of OkayScript cannot answer a struct yet.
+public function RectOf(Id to, string_view property) -> Rect {
+    double[4] parts = [0.0, 0.0, 0.0, 0.0]
+    unsafe {
+        Send(Send(to, "valueForKey:", Text(property)), "getValue:", &parts[0] as long)
+    }
+    return Rect { x = parts[0], y = parts[1], width = parts[2], height = parts[3] }
+}
+
+// A new object of the class, by alloc and init.
+public function New(string_view className) -> Id {
+    return Auto(Send(Send(Class(className), "alloc"), "init"))
+}
+public function Retain(Id object) -> Id {
+    unsafe {
+        return objc_retain(object)
+    }
+}
+public function Release(Id object) {
+    unsafe {
+        objc_release(object)
+    }
+}
+// Let go at the end of the current event (what an `alloc` made and the program does not keep).
+public function Auto(Id object) -> Id {
+    unsafe {
+        return objc_autorelease(object)
+    }
+}
+
+// `value` kept with `owner` under `name`, for as long as `owner` lives (an associated object), and read again (0: none).
+// `unheld`: not held by it (an object kept with itself would never end).
+public function Attach(Id owner, string_view name, Id value, bool unheld = false) {
+    unsafe {
+        objc_setAssociatedObject(owner, Selector(name), value, if (unheld) 0 else 1)   // a selector's address is one per name
+    }
+}
+public function Attached(Id owner, string_view name) -> Id {
+    unsafe {
+        return objc_getAssociatedObject(owner, Selector(name))
+    }
+}
+
+// Text to and from NSString (UTF-8).
+public function Text(string_view s) -> Id {
+    unsafe {
+        return Auto(Send(Send(Class("NSString"), "alloc"), "initWithBytes:length:encoding:", s.Data() as long, s.Length() as long, 4))
+    }
+}
+public function String(Id text) -> string {
+    return Bytes(Send(text, "dataUsingEncoding:", 4))
+}
+// Bytes to and from NSData.
+public function Data(string_view bytes) -> Id {
+    unsafe {
+        return Send(Class("NSData"), "dataWithBytes:length:", bytes.Data() as long, bytes.Length() as long)
+    }
+}
+public function Bytes(Id data) -> string {
+    string out = string("")
+    long n = Send(data, "length")
+    if (n > 0) {
+        unsafe {
+            out.AppendBytes(Send(data, "bytes") as ptr<unsigned char>, n as unsigned long)
+        }
+    }
+    return out
+}
+
+// The address of a C function or variable of Apple's libraries, by name (0: there is none).
+public function Address(string_view name) -> long {
+    string c = CText(name)
+    unsafe {
+        return dlsym(-2, c.AsStr().Data())   // RTLD_DEFAULT
+    }
+}
+
+// ---- classes made while the program runs
+
+// A new class under `parent`; add its methods, then Register it.
+public function NewClass(string_view name, string_view parent) -> Id {
+    string c = CText(name)
+    unsafe {
+        return objc_allocateClassPair(Class(parent), c.AsStr().Data(), 0)
+    }
+}
+// The method `selector` done by the C function at `code` (an `export "C"` function: the object, the selector, then the
+// method's arguments). `types` is its Objective-C type encoding ("v@:@": nothing back, one object given).
+public function Method(Id made, string_view selector, string_view types, ptr<unsigned char> code) {
+    string t = CText(types)
+    long s = Selector(selector)
+    unsafe {
+        bool _new = class_addMethod(made, s, code as long, t.AsStr().Data())
+    }
+}
+public function Conform(Id made, string_view protocol) {
+    string p = CText(protocol)
+    unsafe {
+        bool _new = class_addProtocol(made, objc_getProtocol(p.AsStr().Data()))
+    }
+}
+public function Register(Id made) {
+    unsafe {
+        objc_registerClassPair(made)
+    }
+}
+// `selector` as the parent of `parentOf`'s class does it: for a method of ours that adds to its parent's.
+public function SendSuper(Id object, string_view parent, string_view selector, long a = 0) -> long {
+    long s = Selector(selector)
+    long[2] to = [object, Class(parent)]
+    unsafe {
+        var f = (objc_msgSendSuper as ptr<unsigned char>) as extern "C" (long, long, long) => long
+        return f(&to[0] as long, s, a)
+    }
+}
+
+// ---- handlers: an `own` lambda kept on the heap, called with a number or an object
+
+public type Handler = (long) => void
+
+// `handler` kept at an address, until Forget. Call runs it.
+public function Keep(own Handler handler) -> long {
+    unsafe {
+        ptr<unsigned char> h = mem.Alloc(16)
+        ptr<Handler> at = h as ptr<Handler>
+        *at = handler
+        return h as long
+    }
+}
+public function Forget(long kept) {
+    if (kept != 0) {
+        unsafe {
+            Handler _ended = *(kept as ptr<Handler>)   // moved out: it ends here
+            mem.Free(kept as ptr<unsigned char>, 16)
+        }
+    }
+}
+public function Call(long kept, long with) {
+    if (kept != 0) {
+        unsafe {
+            (*(kept as ptr<Handler>))(with)
+        }
+    }
+}
+
+// An object that runs `handler` with the sender when a control sends it `fire:`, kept for as long as `owner` lives.
+public function Target(Id owner, own Handler handler) -> Id {
+    if (Class("OkayTarget") == 0) {
+        Id made = NewClass("OkayTarget", "NSObject")
+        unsafe {
+            Method(made, "fire:", "v@:@", okay_ios_fire as ptr<unsigned char>)
+            Method(made, "dealloc", "v@:", okay_ios_target_end as ptr<unsigned char>)
+        }
+        Register(made)
+    }
+    unsafe {
+        Id target = Auto(class_createInstance(Class("OkayTarget"), 8))
+        *(object_getIndexedIvars(target)) = Keep(handler) as unsigned long
+        objc_setAssociatedObject(owner, target, target, 1)   // the target its own key; OBJC_ASSOCIATION_RETAIN_NONATOMIC
+        return target
+    }
+}
+export "C" function okay_ios_target_end(long self, long _selector) {
+    unsafe {
+        Forget(*(object_getIndexedIvars(self)) as long)
+    }
+    SendSuper(self, "NSObject", "dealloc")
+}
+export "C" function okay_ios_fire(long self, long _selector, long sender) {
+    unsafe {
+        // held while it runs: the handler may take away the very control it belongs to
+        Id held = Auto(Retain(self))
+        Call(*(object_getIndexedIvars(held)) as long, sender)
+    }
+}
+
+// A block that runs `handler` with its first argument (0 when Apple calls it with none). It is a global block (Clang's
+// specification: BLOCK_IS_GLOBAL), so Block_copy gives the same one back; it is kept for the program's life.
+public function Block(own Handler handler) -> long {
+    unsafe {
+        ptr<long> d = mem.Alloc(16) as ptr<long>   // the descriptor: a reserved word and the block's size
+        d[0] = 0
+        d[1] = 40
+        ptr<long> b = mem.Alloc(40) as ptr<long>
+        b[0] = Address("_NSConcreteGlobalBlock")
+        b[1] = 1 << 28
+        b[2] = (okay_ios_block as ptr<unsigned char>) as long
+        b[3] = d as long
+        b[4] = Keep(handler)
+        return b as long
+    }
+}
+export "C" function okay_ios_block(ptr<long> block, long with) {
+    unsafe {
+        Call(block[4], with)
+    }
+}

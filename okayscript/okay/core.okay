@@ -1357,6 +1357,47 @@ when arch == wasm32 {
     extern "C" function okay_wasm_trace()
 }
 
+// iOS: an iPhone gives programs no system calls of their own, only Apple's C library, so each call the standard library
+// makes (its Linux x86-64 number and six arguments; the compiler passes them here) is done through the C library's
+// function. The answer is the kernel's: a result, or less than 0 for an error (Linux's -EIO for any failure, -ENOSYS for
+// what is not done here: files, sockets and processes; an app uses okay.ios's own). Written from Apple's manual pages of
+// the functions below, <sys/mman.h> (MAP_ANON 0x1000, MAP_PRIVATE 2) and <time.h> (CLOCK_MONOTONIC 6).
+when os == ios {
+    extern "C" {
+        function write(int fd, ptr<unsigned char> data, unsigned long length) -> long
+        function writev(int fd, ptr<unsigned char> parts, int count) -> long
+        function mmap(ptr<unsigned char> at, unsigned long length, int prot, int flags, int fd, long offset) -> long
+        function munmap(ptr<unsigned char> at, unsigned long length) -> int
+        function getpid() -> int
+        function _exit(int code)
+        function clock_gettime(int clock, ptr<unsigned char> to) -> int
+        function nanosleep(ptr<unsigned char> time, ptr<unsigned char> left) -> int
+        function arc4random_buf(ptr<unsigned char> to, unsigned long length)
+    }
+
+    export "C" function okay_ios_syscall(long call, long a, long b, long c, long _d, long _e, long _f) -> long {
+        long r = -38
+        unsafe {
+            switch (call) {
+            case 1: r = write(a as int, b as ptr<unsigned char>, c as unsigned long)
+            case 20: r = writev(a as int, b as ptr<unsigned char>, c as int)
+            case 9: r = mmap(0 as ptr<unsigned char>, b as unsigned long, c as int, 0x1002, -1, 0)
+            case 11: r = munmap(a as ptr<unsigned char>, b as unsigned long) as long
+            case 39: r = getpid() as long
+            case 60, 231: _exit(a as int)
+            case 24, 202: r = 0   // sched_yield, futex: one thread, so no one to wait for or to wake
+            case 228: r = clock_gettime(if (a == 1) 6 else a as int, b as ptr<unsigned char>) as long
+            case 35: r = nanosleep(a as ptr<unsigned char>, b as ptr<unsigned char>) as long
+            case 318:
+                arc4random_buf(a as ptr<unsigned char>, b as unsigned long)
+                r = b
+            default: r = -38
+            }
+        }
+        return if (r == -1) -5 else r
+    }
+}
+
 when panic_hook {
     extern "C" function okayscript_panic(ptr<unsigned char> message, unsigned long messageLength, ptr<unsigned char> file,
                                      unsigned long fileLength, long line, long column)

@@ -1133,11 +1133,11 @@ public:
         ++m_pos;
         const Token value = Expect(Tok::Ident, "a value");
         // the same values as the native compiler's (ModuleParser.cpp): web and wasm32 are the wasm32 target's
-        const bool known = isOs ? (value.text == "linux" || value.text == "windows" || value.text == "web")
+        const bool known = isOs ? (value.text == "linux" || value.text == "windows" || value.text == "web" || value.text == "ios")
                                 : (value.text == "x64" || value.text == "arm64" || value.text == "wasm32");
         if (!known)
             throw ScriptError("error OS2099: `" + value.text + "` is not a value of `" + name.text + "` (" +
-                              (isOs ? "linux, windows or web" : "x64, arm64 or wasm32") + ")", value.line, value.column);
+                              (isOs ? "linux, windows, web or ios" : "x64, arm64 or wasm32") + ")", value.line, value.column);
         const bool same = value.text == (isOs ? HostOs() : HostArch());
         return eq ? same : !same;
     }
