@@ -605,16 +605,14 @@ public function RemoveFile(string_view path) {
 public function After(double seconds, own () => void then) {
     objc.SendMixed(objc.Class("NSTimer"), "scheduledTimerWithTimeInterval:repeats:block:", 0, objc.Block(own (long _timer) => { then() }), seconds)
 }
-// The first view in `within` (itself too) that VoiceOver calls `label` or that shows it as its text, 0 when there is none:
+// The first view in `within` (itself too) that VoiceOver calls `label` or that shows it as its text or hint, 0 when there is none:
 // for a program that tries an app out by itself.
 public function Find(View within, string_view label) -> View {
     if (objc.Is(within, "isHidden")) {
         return 0
     }
-    if (objc.String(objc.Send(within, "accessibilityLabel")).AsStr() == label) {
-        return within
-    }
-    if (objc.Is(within, "respondsToSelector:", objc.Selector("placeholder")) && objc.String(objc.Send(within, "placeholder")).AsStr() == label) {
+    // UIKit fills in a label's own accessibilityLabel only while something like VoiceOver is on, so its text is read too
+    if (Says(within, "accessibilityLabel", label) || Says(within, "text", label) || Says(within, "placeholder", label)) {
         return within
     }
     View all = objc.Send(within, "subviews")
@@ -626,6 +624,9 @@ public function Find(View within, string_view label) -> View {
         }
     }
     return 0
+}
+function Says(View view, string_view property, string_view words) -> bool {
+    return objc.Is(view, "respondsToSelector:", objc.Selector(property)) && objc.String(objc.Send(view, property)).AsStr() == words
 }
 // The window everything is in.
 public function Window() -> View {
