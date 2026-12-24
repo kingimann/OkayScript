@@ -21,5 +21,37 @@ export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
             print(okay_test_rect(objc.Rect { x = 1.0, y = 2.0, width = 3.0, height = 4.0 }, 5).width)
         }
         ios.Fill(ios.Body(screen), column)
+        Controls(screen, column)
+        ios.OnAppear(screen, own (ios.View _s) => { ios.Reload(list) })
+        ios.OnAppear(screen, own (ios.View _s) => { print("seen") })   // in place of the one before
     }))
+}
+
+// The controls and questions whose handlers end by themselves, and sizes given twice.
+function Controls(ios.View screen, ios.View column) {
+    ios.View like = ios.SymbolButton("heart", "12", "Like", ios.Color("systemRed"), own (ios.View b) => { ios.Enable(b, false) })
+    ios.Size(like, 60.0, 0.0)
+    ios.Size(like, 80.0, 50.0)
+    ios.Add(column, like)
+    ios.View name = ios.Field("Your name", "", false, own (ios.View f) => { print(ios.TextOf(f)) })
+    ios.Size(name, 0.0, 50.0)
+    ios.Add(column, name)
+    ios.View bio = ios.Editor("", own (ios.View _e) => {})
+    ios.SetLabel(bio, "Bio")
+    ios.Add(column, bio)
+    ios.View face = ios.Picture(ios.Symbol("person"))
+    ios.SetLabel(face, "Your picture")
+    ios.OnTap(face, own (ios.View v) => {
+        ios.PickPhoto(screen, own (ios.View image) => {
+            ios.View small = ios.Shrink(image, 400.0)
+            ios.SetPicture(v, small)
+            ios.Ask(screen, "Keep it?", "", "Keep", false, own () => { print(ios.SaveJpeg(small, ios.PathOf("face.jpg").AsStr())) })
+        })
+    })
+    ios.Add(column, face)
+    ios.Ask(screen, "Welcome", "It only tells.", "", false, own () => {})
+    ios.After(0.5, own () => { ios.Dismiss(screen, own () => { print("closed") }) })
+    objc.SendMixed(objc.Class("UIView"), "animateWithDuration:animations:completion:", objc.Block(own (long _none) => { ios.Hide(face, false) }),
+                   objc.BlockOnce(own (long done) => { print(done & 1) }), 0.2)
+    ios.View _target = objc.Target(face, own (long _sender) => {}, "named")
 }
