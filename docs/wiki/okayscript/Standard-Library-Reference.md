@@ -75,6 +75,7 @@ library. The list was made from the source files (every line that starts with `p
 - [okay.sasl](#okaysasl)
 - [okay.pop3](#okaypop3)
 - [okay.imap](#okayimap)
+- [okay.ios](#okayios)
 - [okay.web](#okayweb)
   - [okay.web.hydrate](#okaywebhydrate)
   - [okay.web.route](#okaywebroute)
@@ -4318,6 +4319,52 @@ the token has expired (exp)
 malformed token: two parts (a token has three: header.payload.signature)
 ```
 
+## okay.ios
+
+Files: `okayscript/okay/ios.okay`, `okayscript/okay/ios/objc.okay`; `import okay.ios`, `import okay.ios.objc`.
+**Experimental** (2026-12-24), only for `--target ios-arm64` and `ios-sim-arm64`
+([building an iPhone app](Compiler-Commands-and-Options#iphone-apps---target-ios-arm64)). The tests here
+(`okayscript/native/tests/ios/run_ios.sh`) check the object files; a whole app made with it,
+[okayappnew](https://github.com/kingimann/okayappnew), is what tries it in Apple's simulator.
+
+`okay.ios` makes native iPhone screens out of Apple's own controls (UIKit), with no web view and no Swift:
+
+```okayscript obj target=ios-arm64
+module hello
+import okay.ios
+
+export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
+    return ios.Start(argc, argv, own () => ios.Screen("Hello", own (ios.View screen) => {
+        ios.View column = ios.Column(12.0)
+        ios.Add(column, ios.Label("Hello, iPhone", ios.Style.Title))
+        ios.Add(column, ios.Button("Tap me", own (ios.View _b) => { print("tapped") }))
+        ios.Center(ios.Body(screen), column)
+    }))
+}
+```
+
+| For | Functions |
+|---|---|
+| Starting | `Start`, `Restart`, `Tint`, `Window` |
+| Screens | `Screen`, `OnAppear`, `Refresh`, `Rebuild`, `Body`, `Navigation`, `Push`, `Pop`, `Present`, `Dismiss`, `Tabs`, `TabItem`, `BarButton`, `BarText` |
+| Layout | `Column`, `Row`, `Add`, `Spacer`, `Inset`, `Fill`, `FillAboveKeyboard`, `Center`, `Size`, `Hug`, `Round`, `Background`, `Hide`, `Clear` |
+| Text, colours, pictures | `Label`, `Centered`, `SetText`, `SetTextColor`, `TextOf`, `Color`, `Rgb`, `Symbol`, `ImageFile`, `Picture`, `SetPicture`, `Shape`, `Shrink`, `SaveJpeg` |
+| Controls | `Button`, `FilledButton`, `SymbolButton`, `OnTap`, `Enable`, `Field`, `Editor`, `Focus`, `SetLabel` |
+| Lists | `Lines`, `Reload`, `OnPull` |
+| Asking | `Ask`, `PickPhoto` |
+| The phone | `PathOf`, `ReadFile`, `WriteFile`, `RemoveFile`, `UnixTime`, `After`; `Attach`, `Attached`, `Find` |
+
+A `View` is the address of a UIKit object. It is not counted by OkayScript: a view lives as long as something holds it
+(the view it is in, a screen, `objc.Retain`), as in Objective-C, and one used after that is undefined. Everything runs on
+the main thread.
+
+**okay.ios.objc** is the bridge below it, for what okay.ios has no function for: `Send(object, "selector:", ...)` with up
+to four objects or whole numbers, `SendF` and `SendMixed` with `CGFloat`s, `Is`, `Number` and `RectOf` for the answers
+that are not those, `Text`/`String` and `Data`/`Bytes` for NSString and NSData, `NewClass`, `Method`, `Conform` and
+`Register` for a class whose methods are `export "C"` functions, `Target` and `Block` to hand an `own` lambda to Apple's
+code, and `Attach`/`Attached`. The number and kinds of a message's arguments are not checked; a selector the object does
+not have ends the program. `Block`s are never freed, so make them for things a person does, not in a loop.
+
 ## okay.supabase
 
 File: `okayscript/okay/supabase.okay`; `import okay.supabase`. **Implemented** on linux-x64 (query building also run
@@ -6544,6 +6591,8 @@ now the name without `F32`, and `PI_F32`, `TAU_F32`, `E_F32`, `INF_F32`, `NAN_F3
   `thread_*`, `io_buffered`, `fs_seek`, `parse_f64_exact`, `dynamic_*`, `json_fields`, `json_rfc`, `json_fuzz`, `binary_fields`, `time_dates`, `time_calendar`, `time_zone`), `okayscript/native/tests/math/` (the comparison with the C library).
 - `okayscript/okay/jwt.okay`: written from RFC 7519 (JWT), RFC 7515 (JWS, sections 2, 4.1, 5 and 7.1, appendix A.1)
   and RFC 4648 section 5; tests `run/jwt_rfc`, `run/jwt_checks`.
+- `okayscript/okay/ios.okay`, `ios/objc.okay`: written from Apple's Objective-C Runtime, UIKit and Foundation reference,
+  "Writing ARM64 code for Apple platforms" and Clang's "Block Implementation Specification"; tests `ios/run_ios.sh`.
 - `okayscript/okay/supabase.okay`: written from the PostgREST API documentation ("Tables and Views", "Pagination and
   Count", "Preferences", "URL Grammar"), the Supabase Auth (GoTrue) API documentation and RFC 3986; tests
   `run/supabase_query`, `run/supabase_client`.

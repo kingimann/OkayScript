@@ -126,7 +126,7 @@ other files are found through `import` ("one source file at a time" is a usage e
 | Option | Meaning | Default |
 |---|---|---|
 | `-o <file>` | the output file | the input name without `.okay`; `.exe` added for windows-x64, `.wasm` for wasm32 (its loader `.js` beside it); `.o` for `--emit obj` |
-| `--target <t>` | `linux-x64`, `linux-arm64`, `windows-x64` or `wasm32` | the machine the compiler runs on (`windows-x64` for `okayscript.exe`, `linux-x64` everywhere else, also on ARM64 Linux) |
+| `--target <t>` | `linux-x64`, `linux-arm64`, `windows-x64`, `wasm32`, `ios-arm64` or `ios-sim-arm64` | the machine the compiler runs on (`windows-x64` for `okayscript.exe`, `linux-x64` everywhere else, also on ARM64 Linux) |
 | `--no-threads` | wasm32 only: one thread and plain (not shared) memory, for hosts that refuse shared memory (Supabase's Edge Runtime); starting a thread then fails (EAGAIN) | threads on: a program that can start one gets shared memory and runs in Web Workers |
 | `--site <folder>` | wasm32 only, **Experimental** (2026-12-12, branch `claude/okayscript-web-9`, in review): writes `app.wasm` and `app.js` into the folder (made if needed), and `index.html` when the folder has none (a page that only starts the module); `-o` is not used with it | none |
 | `--package` | with `--site`, **Experimental** (same branch): makes the folder ready to publish: a copy of every file but the pages, `.map` and `.gz` files named by its content (`app.<12 hex digits>.wasm`, FNV-1a), each page naming those copies, a gzip copy (`x.gz`, our own DEFLATE from okay.compress) of each text and WebAssembly file that it makes smaller, and `okay-package.txt` so that the next run takes it all back first. The plain names stay, for pages a server draws itself | off |
@@ -253,6 +253,7 @@ per target: [Platform Compatibility](Platform-Compatibility).
 | `linux-arm64` | static AArch64 ELF executable | `svc #0` with the arm64 numbers |
 | `windows-x64` | PE32+ console `.exe`, imports only `kernel32.dll` | kernel32 functions through small adapters |
 | `wasm32` | WebAssembly module `.wasm` and its JavaScript loader `.js` | the loader's `syscall` function (output, exit, memory, clocks; ENOSYS for files, processes and sockets) |
+| `ios-arm64`, `ios-sim-arm64` | arm64 Mach-O object `.o`, for Apple's linker | Apple's C library (output, exit, memory, clocks, random bytes; ENOSYS for the rest) |
 
 The standard library calls the operating system through one interface; on linux-arm64 and windows-x64 the compiler
 turns each call into the target's own. A raw system call that the target does not have is refused while compiling
@@ -271,9 +272,32 @@ function main() {
 
 The same program checks cleanly for linux-x64.
 
-`--target` also sets the build constants `os` (`linux`, `windows` or `web`) and `arch` (`x64`, `arm64` or `wasm32`) that
+`--target` also sets the build constants `os` (`linux`, `windows`, `web` or `ios`) and `arch` (`x64`, `arm64` or `wasm32`) that
 `when` blocks test, so a program can choose code per target without any option of its own
 ([when](Functions-and-Control-Flow#when-choices-made-while-compiling)).
+
+### iPhone apps: --target ios-arm64
+
+**Status: Experimental** (2026-12-24). `ios-arm64` is an iPhone, `ios-sim-arm64` the simulator on a Mac with Apple
+silicon; iOS 15 or later. `okayscript build app.okay --target ios-arm64` writes `app.o`, on any machine the compiler runs
+on. Only Apple's linker makes the app from it, so the last step needs a Mac with Xcode:
+
+```text
+okayscript build app.okay --target ios-sim-arm64 -o app.o
+mkdir -p App.app
+xcrun --sdk iphonesimulator clang -target arm64-apple-ios15.0-simulator -o App.app/App app.o \
+    -framework UIKit -framework Foundation -lobjc
+cp Info.plist App.app/
+```
+
+The program gives its own `export "C" function main` ([okay.ios](Standard-Library-Reference#okayios) shows one), and
+`Info.plist` names the scene delegate class `OkayScene`. An app for a phone must also be signed with an Apple account; the
+compiler does not do that. [okayappnew](https://github.com/kingimann/okayappnew) is a whole app with these files.
+
+Not there yet, and refused while compiling: threads, C functions with `...`, `--shared-runtime`, `--emit runtime`,
+`--freestanding` and `--panic-hook`. `okay.fs`, `okay.net` and `okay.process` compile but answer ENOSYS: use okay.ios's
+`ReadFile` and `WriteFile`. There is no debug information in the object, and `app.o` cannot be made from several OkayScript
+objects.
 
 ### WebAssembly: --target wasm32
 
