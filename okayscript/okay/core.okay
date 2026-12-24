@@ -1359,7 +1359,7 @@ when arch == wasm32 {
 
 // iOS: an iPhone gives programs no system calls of their own, only Apple's C library, so each call the standard library
 // makes (its Linux x86-64 number and six arguments; the compiler passes them here) is done through the C library's
-// function. The answer is the kernel's: a result, or less than 0 for an error (Linux's -EIO for any failure, -ENOSYS for
+// function. The answer is the kernel's: a result, or less than 0 for an error (Linux's -EINTR or, for any other failure, -EIO; -ENOSYS for
 // what is not done here: files, sockets and processes; an app uses okay.ios's own). Written from Apple's manual pages of
 // the functions below, <sys/mman.h> (MAP_ANON 0x1000, MAP_PRIVATE 2) and <time.h> (CLOCK_MONOTONIC 6).
 when os == ios {
@@ -1372,16 +1372,21 @@ when os == ios {
         function _exit(int code)
         function clock_gettime(int clock, ptr<unsigned char> to) -> int
         function nanosleep(ptr<unsigned char> time, ptr<unsigned char> left) -> int
+        function __error() -> ptr<int>
         function arc4random_buf(ptr<unsigned char> to, unsigned long length)
     }
 
-    export "C" function okay_ios_syscall(long call, long a, long b, long c, long _d, long _e, long _f) -> long {
+    export "C" function okay_ios_syscall(long call, long a, long b, long c, long d, long e, long _f) -> long {
         long r = -38
         unsafe {
             switch (call) {
             case 1: r = write(a as int, b as ptr<unsigned char>, c as unsigned long)
             case 20: r = writev(a as int, b as ptr<unsigned char>, c as int)
-            case 9: r = mmap(0 as ptr<unsigned char>, b as unsigned long, c as int, 0x1002, -1, 0)
+            case 9:
+                if (d != 34 || e != -1) {   // only memory of its own: MAP_PRIVATE | MAP_ANONYMOUS, no file
+                    return -38
+                }
+                r = mmap(0 as ptr<unsigned char>, b as unsigned long, c as int, 0x1002, -1, 0)
             case 11: r = munmap(a as ptr<unsigned char>, b as unsigned long) as long
             case 39: r = getpid() as long
             case 60, 231: _exit(a as int)
@@ -1393,8 +1398,11 @@ when os == ios {
                 r = b
             default: r = -38
             }
+            if (r == -1) {
+                return if (*__error() == 4) -4 else -5   // EINTR is 4 on both
+            }
         }
-        return if (r == -1) -5 else r
+        return r
     }
 }
 

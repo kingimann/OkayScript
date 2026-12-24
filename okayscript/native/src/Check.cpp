@@ -1191,6 +1191,46 @@ private:
                  "a C function pointer's parameters and result are numbers, bools, pointers or C function pointers, "
                  "found " + t->name + " (structs are not done yet)");
     }
+    // Whether every member is a float of one size (AAPCS64's homogeneous aggregate, which goes in v registers).
+    bool AllFloats(const Type* t, int& count, int& width) const {
+        if (t->kind == Type::Kind::Struct) {
+            for (const FieldInfo& f : P.structs[static_cast<std::size_t>(t->structId)].fields)
+                if (!AllFloats(f.type, count, width)) return false;
+            return true;
+        }
+        if (t->kind == Type::Kind::Array) {
+            for (long long i = 0; i < t->count && i < 5; ++i)
+                if (!AllFloats(t->elem, count, width)) return false;
+            return true;
+        }
+        ++count;
+        if (width == 0) width = t->size;
+        return t->IsFloat() && t->size == width;
+    }
+    // iOS: the arguments that do not fit in the registers lie packed on the stack there, each at its own size, where
+    // AAPCS64 (PlanA64Call, Lower.cpp) gives each 8 bytes. The two agree while every one is a multiple of 8 bytes; a
+    // narrower one is refused.
+    void AppleStackArgs(const std::vector<const Type*>& params, int line, int col) {
+        if (!IsIos(target)) return;
+        int ints = 0, fps = 0;
+        for (const Type* t : params) {
+            int n = 0, width = 0;
+            const bool floats = AllFloats(t, n, width) && n >= 1 && n <= 4;
+            const bool copied = t->IsAggregate() && !floats && t->size > 16;  // by its address
+            const int need = floats ? n : t->IsAggregate() && !copied ? (t->size + 7) / 8 : 1;
+            int& used = floats ? fps : ints;
+            if (used + need <= 8) {
+                used += need;
+                continue;
+            }
+            used = 8;
+            if (!copied && (t->kind == Type::Kind::Bool || t->size % 8 != 0))
+                Fail("OS2040", line, col,
+                     "a C function with more parameters than fit in registers (8 whole numbers and 8 floats), one of the "
+                     "rest " + t->name + ", is not done for " + std::string(TargetName(target)) +
+                     ": Apple packs those on the stack; make them 8 bytes wide or pass a pointer to a struct");
+        }
+    }
     static bool ContainsSlice(const Type* t) {
         if (t->kind == Type::Kind::Slice) return true;
         return t->kind == Type::Kind::Array && ContainsSlice(t->elem);
@@ -1700,6 +1740,7 @@ private:
             }
             const Type* res = r.elem ? Resolve(*r.elem, ms) : voidT;
             if (res != voidT) NeedCPointerValue(res, r.elem->line, r.elem->col);
+            AppleStackArgs(ps, r.line, r.col);
             return FuncOf(ps, res, true);
         }
         if (r.kind == TypeRef::Kind::Func) {
@@ -3017,6 +3058,7 @@ private:
     bool CObject() const { return P.objectMode && !P.freestandingExe; }
     // An `export "C"` or `extern "C"` function's C symbol: its own name (one C function of a name), where C functions may
     // be (sections 21, 33 and 37). Also for the functions of `export "C"` lists (round E8).
+    std::set<std::string> cExterns_, coreExterns_;  // the C names `extern` declarations took; okay.core's
     void CSymbol(const FuncDecl& fd, const ModScope& ms, FuncInfo& fi, bool kernel32) {
         // A module's C interface (an `export "C"` function or list in a file the program imports) does not keep a
         // windows-x64 or linux-arm64 program that imports the module from building: no C program calls into an
@@ -3044,15 +3086,20 @@ private:
         }
         if (IsIos(target)) {
             // Apple's arm64 convention differs from AAPCS64 in two places (Apple, "Writing ARM64 code for Apple
-            // platforms"): `...` arguments all go on the stack, and narrow ones there are packed.
+            // platforms"): `...` arguments all go on the stack, and narrow ones there are packed (AppleStackArgs).
             if (fd.variadic)
                 Fail("OS2040", fd.line, fd.col,
                      "C's `...` is not done for " + std::string(TargetName(target)) + ": Apple passes those arguments another way");
         }
         auto prev = cSymbols.find(fd.name);
-        if (prev != cSymbols.end())
+        // the C library's functions okay.core calls for an iPhone (`write`, `getpid` ..) can be declared by others too
+        const bool shared = IsIos(target) && fd.cExtern && cExterns_.count(fd.name) &&
+                            (ms.name == "okay.core" || coreExterns_.count(fd.name));
+        if (prev != cSymbols.end() && !shared)
             Fail("OS2042", fd.line, fd.col, "the C name `" + fd.name + "` is already used (" + prev->second + ")");
         cSymbols[fd.name] = ms.name + " line " + std::to_string(fd.line);
+        if (fd.cExtern) cExterns_.insert(fd.name);
+        if (fd.cExtern && ms.name == "okay.core") coreExterns_.insert(fd.name);
         fi.symbol = fd.name;
         fi.cAbi = true;
         fi.isExtern = fd.cExtern;
@@ -4887,6 +4934,7 @@ private:
             v.borrowed = p.mode != ParamMode::Own;
             f.vars.push_back(v);
         }
+        if (f.cAbi) AppleStackArgs(f.params, f.decl->line, f.decl->col);
         f.refChangeable = false;
         for (ParamMode m : f.modes) f.refChangeable = f.refChangeable || m == ParamMode::Ref;
         // round E6 (X12): a copy made for lambdas takes their own types; a function that takes a function value keeps its
@@ -5664,7 +5712,13 @@ private:
                 Consume(*s.expr, true);
                 if (SeesText(t)) {  // round E5, the view rule: the place now looks into what the value looks into
                     std::vector<int> roots;
-                    ViewRoots(*s.expr, roots);
+                    // an `own` function parameter kept in a class object or module variable (when what it gives cannot
+                    // hold a view: a call of it there would lose track of what that looks into)
+                    const Type* ft = s.expr->ty;
+                    if ((shared || root < 0) && ft && ft->kind == Type::Kind::Func && ft->elem && !SeesText(ft->elem))
+                        GivenRoots(*s.expr, roots);
+                    else
+                        ViewRoots(*s.expr, roots);
                     bool shared = false;
                     int root = TargetRoot(target, shared);
                     KeepView(roots, root, shared, *s.expr, "`" + PlaceText(target) + "`");
@@ -12367,6 +12421,25 @@ private:
                     if (MovesItems(f.type, depth + 1)) return true;
         return false;
     }
+    // What a function value given away with `own` may look into. One this function was itself given with `own` holds no
+    // views: the call that gave it checked that (OS2158), so it can be given on, and kept in another `own` lambda. What
+    // *calling* it gives is another matter (ViewRoots): that may look into what it captured, which ends with it.
+    void GivenRoots(const Expr& e, std::vector<int>& out) {
+        if (e.kind == ExprKind::Lambda) {  // its captures
+            for (const auto& k : e.kids)
+                if (k) GivenRoots(*k, out);
+            return;
+        }
+        if (e.kind == ExprKind::Name && e.var >= 0 && e.global < 0 && e.ty && e.ty->kind == Type::Kind::Func) {
+            VarInfo& vi = fn->vars[static_cast<std::size_t>(e.var)];
+            if (vi.isParam && vi.mode == ParamMode::Own) {
+                if (!viewLoops_.empty()) vi.givenInLoop = true;
+                for (int r : vi.viewRoots) AddRoot(out, r);  // what this function set it to
+                return;
+            }
+        }
+        ViewRoots(e, out);
+    }
     // What the value `e` (of a type that can hold a view) may look into.
     void ViewRoots(const Expr& e, std::vector<int>& out) {
         if (!e.ty) return;
@@ -12379,10 +12452,7 @@ private:
         case ExprKind::Name:
             if (e.var >= 0 && e.global < 0 && SeesText(e.ty)) {
                 const VarInfo& vi = fn->vars[static_cast<std::size_t>(e.var)];
-                // A function value given with `own` holds no views: every call that gives one away checked it (OS2158,
-                // ViewCallCheck), so it can be given on and kept in another `own` lambda.
-                const bool ownFunction = vi.isParam && vi.mode == ParamMode::Own && e.ty->kind == Type::Kind::Func;
-                if (Outside(e.var) && !ownFunction) AddRoot(out, kRootCaller);
+                if (Outside(e.var)) AddRoot(out, kRootCaller);
                 for (int r : vi.viewRoots) AddRoot(out, r);
                 if (vi.isRef && vi.lentFrom >= 0) {  // a `match` name inside a variable: that variable's views
                     for (int r : fn->vars[static_cast<std::size_t>(vi.lentFrom)].viewRoots) AddRoot(out, r);
@@ -12499,6 +12569,9 @@ private:
                                      (shared ? "a class object" : "a module variable") +
                                      ", which can outlive it: " + keep);
         VarInfo& tv = fn->vars[static_cast<std::size_t>(target)];
+        if (tv.givenInLoop && !viewLoops_.empty())
+            FailAt("OS2158", at, "`" + tv.name + "` is given away (`own`) in this loop, and this makes it look into " +
+                                     RootNames(roots) + ": the next round would give that away; " + keep);
         for (int r : roots) {
             if (r >= 0 && r != target && Outside(target)) {
                 const VarInfo& rv = fn->vars[static_cast<std::size_t>(r)];
@@ -12628,8 +12701,10 @@ private:
             Expr& a = *args[i].e;
             if (!a.ty) continue;
             if (SeesText(a.ty)) ViewRoots(a, roots[i]);
-            if (args[i].own && a.ty->kind == Type::Kind::Func && !roots[i].empty())
-                FailAt("OS2158", a, "this function value looks into " + RootNames(roots[i]) + " and is given away (`own`): "
+            std::vector<int> given;
+            if (args[i].own && a.ty->kind == Type::Kind::Func) GivenRoots(a, given);
+            if (!given.empty())
+                FailAt("OS2158", a, "this function value looks into " + RootNames(given) + " and is given away (`own`): "
                                     "it could run after that changed; capture a copy of the text (string(..)) instead");
         }
         for (std::size_t i = 0; i < args.size(); ++i) {

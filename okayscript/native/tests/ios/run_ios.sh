@@ -19,7 +19,7 @@ for mode in "" --release; do
       bad "$name: $(tail -1 "$W/err")"; continue
     fi
     ok
-    other="$(tr ' ' '\n' <<< "$undefined" | grep -vE '^_(okay_test_rect|_exit|write|writev|mmap|munmap|getpid|clock_gettime|nanosleep|arc4random_buf|dlsym|sel_registerName|(objc|object|class)_[A-Za-z]+|UI[A-Za-z]+|NS[A-Za-z]+)$')"
+    other="$(tr ' ' '\n' <<< "$undefined" | grep -vE '^_(okay_test_rect|_exit|__error|write|writev|mmap|munmap|getpid|clock_gettime|nanosleep|arc4random_buf|dlsym|sel_registerName|(objc|object|class)_[A-Za-z]+|UI[A-Za-z]+|NS[A-Za-z]+)$')"
     if [[ -z "$other" ]]; then ok; else bad "$name: unexpected undefined symbols: $other"; fi
     lld="$(command -v ld64.lld || command -v ld64.lld-18)"
     if [[ -n "$lld" && "$target" == ios-arm64 ]]; then
@@ -39,5 +39,9 @@ refused "C's ..." OS2040 $'extern "C" { function printf(ptr<unsigned char> f, ..
 refused "--shared-runtime" shared-runtime 'print(1)' --shared-runtime
 refused "--freestanding" freestanding 'print(1)' --freestanding
 refused "a thread" thread $'import okay.thread as thread\nthread.Thread t = thread.Start(own () => { print(1) })\nt.Join()'
+refused "a narrow argument on the stack" OS2040 $'extern "C" { function f(int a, int b, int c, int d, int e, int f, int g, int h, int i) }\nexport "C" function main() -> int { return 0 }'
+printf '%s\n' 'extern "C" {' '    function getpid() -> int' '}' 'export "C" function main() -> int {' '    print("hi")' '    unsafe {' '        return getpid()' '    }' '}' > "$W/shared.okay"
+if "$OKAY" build "$W/shared.okay" --target ios-arm64 -o "$W/shared.o" 2> "$W/err" && python3 -I check_macho.py "$W/shared.o" 2 _main > /dev/null 2>> "$W/err"
+then ok; else bad "a C library function okay.core uses too: $(head -3 "$W/err")"; fi
 echo "ios: $pass passed, $fail failed"
 [[ "$fail" == 0 ]]

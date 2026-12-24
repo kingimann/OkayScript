@@ -18,3 +18,10 @@ string s = string("abc")
 KeepBoth(k, own (long x) => x + 1, own (long x) => x + s.Length() as long - 2)
 print(k.all[0].f(3))
 print(k.all[1].f(3))
+class Single {
+    public (long) => long f
+    public constructor(own (long) => long given) {
+        f = given
+    }
+}
+print(Single(own (long x) => x * s.Length() as long).f(5))   // 15

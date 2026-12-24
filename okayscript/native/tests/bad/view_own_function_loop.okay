@@ -1,0 +1,11 @@
+// OS2158: an `own` function parameter given on in a loop that then makes it look into the caller's text
+class Keeper { public List<Held> all = List<Held>() }
+struct Held { public () => string f }
+function Keep(Keeper k, own () => string f) { k.all.Push(Held { f = f }) }
+function Loop(Keeper k, string_view t, own () => string f) {
+    for (int i = 0; i < 2; i++) {
+        Keep(k, f)
+        f = own () => string(t)
+    }
+}
+print(1)
