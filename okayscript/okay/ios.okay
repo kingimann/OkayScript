@@ -42,6 +42,7 @@ extern "C" {
 
 long rootKept = 0       // what makes the first screen (objc.Keep)
 long window = 0
+long pictures = 0       // the pictures of files, by path (NSCache)
 long pickKept = 0       // what gets the photo the person picks
 
 // Runs the app; it does not come back. `root` makes the first screen (a Screen, Navigation or Tabs).
@@ -160,6 +161,10 @@ public function Pop(View screen) {
 public function Present(View from, View screen) {
     objc.Send(from, "presentViewController:animated:completion:", screen, 1, 0)
 }
+// The sheet stays when it is swiped down: only Dismiss closes it.
+public function KeepOpen(View screen) {
+    objc.Send(screen, "setModalInPresentation:", 1)
+}
 public function Dismiss(View screen, own () => void then) {
     objc.Send(screen, "dismissViewControllerAnimated:completion:", 1, objc.Block(own (long _none) => { then() }))
 }
@@ -266,6 +271,20 @@ public function FillAboveKeyboard(View parent, View child, double margin = 0.0) 
     Anchor(child, "trailingAnchor", to, "trailingAnchor", 0.0 - margin)
     Anchor(child, "bottomAnchor", objc.Send(parent, "keyboardLayoutGuide"), "topAnchor", 0.0 - margin)
 }
+// `column` in a view that scrolls when it does not fit (small phones, large text), above the keyboard: for forms.
+public function FillScrolling(View parent, View column, double margin) {
+    View scroll = objc.New("UIScrollView")
+    objc.Send(scroll, "setKeyboardDismissMode:", 1)
+    FillAboveKeyboard(parent, scroll)
+    objc.Send(column, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    objc.Send(scroll, "addSubview:", column)
+    View content = objc.Send(scroll, "contentLayoutGuide")
+    Anchor(column, "topAnchor", content, "topAnchor", margin)
+    Anchor(column, "leadingAnchor", content, "leadingAnchor", margin)
+    Anchor(column, "trailingAnchor", content, "trailingAnchor", 0.0 - margin)
+    Anchor(column, "bottomAnchor", content, "bottomAnchor", 0.0 - margin)
+    Anchor(column, "widthAnchor", objc.Send(scroll, "frameLayoutGuide"), "widthAnchor", 0.0 - 2.0 * margin)
+}
 // `child` in the middle of `parent`, at most as wide as it less `margin` on each side.
 public function Center(View parent, View child, double margin = 24.0) {
     objc.Send(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
@@ -364,8 +383,20 @@ public function TextOf(View view) -> string {
 public function Symbol(string_view name) -> View {
     return objc.Send(objc.Class("UIImage"), "systemImageNamed:", objc.Text(name))
 }
+// (A file's picture is kept in memory while there is room, so give a changed picture a new name.)
 public function ImageFile(string_view path) -> View {
-    return objc.Send(objc.Class("UIImage"), "imageWithContentsOfFile:", objc.Text(path))
+    if (pictures == 0) {
+        pictures = objc.Retain(objc.New("NSCache"))
+    }
+    View name = objc.Text(path)
+    View image = objc.Send(pictures, "objectForKey:", name)
+    if (image == 0) {
+        image = objc.Send(objc.Class("UIImage"), "imageWithContentsOfFile:", name)
+        if (image != 0) {
+            objc.Send(pictures, "setObject:forKey:", image, name)
+        }
+    }
+    return image
 }
 public function Shrink(View image, double most) -> View {
     // size is a CGSize, two doubles back in d0 and d1: read as the first half of a CGRect
@@ -598,7 +629,14 @@ public function ReadFile(string_view path, ref string out) -> bool {
 public function WriteFile(string_view path, string_view bytes) -> bool {
     return objc.Is(objc.Data(bytes), "writeToFile:atomically:", objc.Text(path), 1)
 }
+public function FileExists(string_view path) -> bool {
+    return objc.Is(objc.Send(objc.Class("NSFileManager"), "defaultManager"), "fileExistsAtPath:", objc.Text(path))
+}
+// Removes the file; never a folder, which would go with all that is in it.
 public function RemoveFile(string_view path) {
+    if (!FileExists(path) || FileExists($"{path}/".AsStr())) {
+        return
+    }
     objc.Send(objc.Send(objc.Class("NSFileManager"), "defaultManager"), "removeItemAtPath:error:", objc.Text(path), 0)
 }
 // `then` run once, `seconds` from now.
