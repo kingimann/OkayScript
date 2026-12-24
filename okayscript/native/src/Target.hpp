@@ -18,16 +18,22 @@ namespace native {
 
 // Wasm32: a WebAssembly module for a browser (OkayCodegen wasm/module.hpp, docs/design/okayscript_wasm.md); its system
 // calls keep their Linux x86-64 numbers and go to the JavaScript loader the compiler writes beside the module.
-enum class Target { LinuxX64, LinuxArm64, WindowsX64, Wasm32 };
+// IosArm64 and IosSimArm64: a Mach-O object for an iPhone, and for the iPhone simulator on an Apple silicon Mac; Apple's
+// linker makes the app from it (OkayCodegen arm64/ios_macho.hpp). Their system calls go to okay_ios_syscall (core.okay),
+// which does them through Apple's C library.
+enum class Target { LinuxX64, LinuxArm64, WindowsX64, Wasm32, IosArm64, IosSimArm64 };
+inline bool IsIos(Target t) { return t == Target::IosArm64 || t == Target::IosSimArm64; }
+// The targets whose C functions follow AAPCS64.
+inline bool IsArm64(Target t) { return t == Target::LinuxArm64 || IsIos(t); }
 
-// "linux-x64", "linux-arm64", "windows-x64", "wasm32".
+// "linux-x64", "linux-arm64", "windows-x64", "wasm32", "ios-arm64", "ios-sim-arm64".
 const char* TargetName(Target t);
 // What `when os == ...` and `when arch == ...` test, and the program text `os` and `arch` (design notes 48 and 157):
-// "linux", "windows" or "web"; "x64", "arm64" or "wasm32".
+// "linux", "windows", "web" or "ios"; "x64", "arm64" or "wasm32".
 const char* TargetOs(Target t);
 const char* TargetArch(Target t);
 bool ParseTarget(const std::string& name, Target& t);
-// The names, for messages: "linux-x64, linux-arm64, windows-x64, wasm32".
+// The names, for messages: "linux-x64, linux-arm64, ...".
 std::string TargetNames();
 // The machine this compiler runs on, the default of --target: windows-x64 for okayscript.exe, linux-x64 otherwise.
 inline Target HostTarget() {

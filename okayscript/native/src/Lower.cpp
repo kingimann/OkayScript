@@ -967,7 +967,7 @@ private:
         else if (F.result->IsAggregate()) hidden_ = Local(16);            // built here, returned in rax
     }
     // linux-arm64 (design note 37): every cAbi function follows AAPCS64 (PlanA64Call).
-    bool A64Abi(const FuncInfo& g) const { return g.cAbi && opt_.target == Target::LinuxArm64; }
+    bool A64Abi(const FuncInfo& g) const { return g.cAbi && IsArm64(opt_.target); }
     // The entry of a linux-arm64 `export "C"` function: x0-x7 and v0-v7 as PlanA64Call placed them (an HFA's members one
     // V register each, stored side by side into a local), stack arguments above the frame record (and above the edge
     // stub's 48 bytes when the result needs it: arm64/c_edge.hpp), narrow integers extended again (AAPCS64 leaves the
@@ -4762,10 +4762,14 @@ private:
             } else if (oc && opt_.target == Target::WindowsX64) {
                 in.func = oc->windows;
                 first = 2;
+            } else if (oc && IsIos(opt_.target)) {
+                in.func = "okay_ios_syscall";  // core.okay; the Linux x86-64 number and six arguments
             }
             for (std::size_t i = first; i < e.kids.size(); ++i) in.args.push_back(Value(*e.kids[i]));
             if (oc && opt_.target == Target::WindowsX64)
                 while (in.args.size() < static_cast<std::size_t>(oc->args)) in.args.push_back(I(0));
+            if (IsIos(opt_.target))
+                while (in.args.size() < 7) in.args.push_back(I(0));
             in.dst = NewReg();
             pos_ = SrcPos{F.file, e.line, e.col};
             return R(Emit(in).dst);

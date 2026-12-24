@@ -45,6 +45,7 @@
 #include "okayscript/Parser.hpp"
 #include "okayscript/detail/Text.hpp"  // detail::Base64Chars: the base64 digits of a source map's VLQ
 
+#include "arm64/ios_macho.hpp"
 #include "arm64/linux_elf.hpp"
 #include "ir/ir.hpp"
 #include "x64/linux_elf.hpp"
@@ -598,6 +599,11 @@ int Compile(const Options& o, std::vector<unsigned char>& exe, std::string& modu
     lower.overflowChecks = !o.release;
     lower.objectFile = o.emitObj || o.freestanding;  // design note 123: no main, start code or trace table of ours
     lower.target = o.target;
+    if (IsIos(o.target) && p->usesThreads) {
+        std::cerr << "okayscript: an iOS program of OkayScript has one thread for now: `spawn`, okay.thread and timed waits "
+                     "are not done for --target " << TargetName(o.target) << " (let the system's own calls wait, on the main queue)\n";
+        return 2;
+    }
     okaycodegen::Module m;
     {
         okaycodegen::PhaseClock t("lower");
@@ -663,6 +669,8 @@ int Compile(const Options& o, std::vector<unsigned char>& exe, std::string& modu
         if (o.emitRuntime) wo.exports.clear();  // the systems' C functions are in their own objects
         kernel32 = wo.imports;
         exe = o.standIns ? okaycodegen::x64::standInObject(m, error, wo) : okaycodegen::x64::coffObject(m, error, wo);
+    } else if (IsIos(o.target)) {
+        exe = okaycodegen::arm64::machoObject(m, error, o.target == Target::IosSimArm64, PresentEdges(m, Arm64CEdges(*p, m)));
     } else if (o.emitObj) {
         // An ELF object for a C or C++ program on Linux (sections 21 and 37): a non-executable stack and .eh_frame, so a
         // C++ exception or a debugger walks through OkayScript frames; on linux-arm64 the AAPCS64 edge stubs too.
@@ -750,6 +758,7 @@ bool WriteExecutable(const std::string& path, const std::vector<unsigned char>& 
 
 std::string DefaultOutput(const std::string& input, Target target) {
     std::string out = input;
+    if (IsIos(target)) return (out.size() > 5 && out.compare(out.size() - 5, 5, ".okay") == 0 ? out.substr(0, out.size() - 5) : out) + ".o";
     if (out.size() > 5 && out.compare(out.size() - 5, 5, ".okay") == 0) out.resize(out.size() - 5);
     else if (target != Target::WindowsX64 && target != Target::Wasm32) out += ".out";
     if (target == Target::WindowsX64) out += ".exe";
@@ -1048,6 +1057,12 @@ int NativeMain(int argc, char** argv) {
     if (o.target == Target::Wasm32 && (o.emitObj || o.sharedRuntime || o.freestanding || o.panicHook))
         return Usage("--target wasm32 writes a WebAssembly module and its JavaScript loader; --emit obj, --emit runtime, "
                      "--shared-runtime, --freestanding and --panic-hook are not done for it yet");
+    if (IsIos(o.target)) {
+        if (o.sharedRuntime || o.emitRuntime || o.freestanding || o.panicHook)
+            return Usage("--target ios-arm64 and ios-sim-arm64 write one Mach-O object for Apple's linker; --emit runtime, "
+                         "--shared-runtime, --freestanding and --panic-hook are not done for it");
+        o.emitObj = true;  // the app is linked by Apple's linker, with Apple's frameworks
+    }
     if (o.noThreads && o.target != Target::Wasm32)
         return Usage("--no-threads is for --target wasm32 (a module for hosts without shared memory)");
     if (o.noJspi && o.target != Target::Wasm32)

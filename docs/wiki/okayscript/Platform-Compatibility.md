@@ -28,7 +28,8 @@ functions a Windows program calls, used to run Windows code on Linux.
 | `linux-x64` (Linux, x86-64) | **Implemented** | runs natively: 203 run, 45 panic, 281 refused programs pass (2026-12-04, after #1552) | yes: every test runs on a real x86-64 Linux machine |
 | `linux-arm64` (Linux, AArch64) | **Experimental** | runs in our AArch64 simulator: 203 / 45 / 281 pass (2026-12-04, after #1552) | 36 programs and 11 interop programs on a GitHub ARM64 runner, every push to the compiler (`okaycodegen-run`); last checked run on `main` passed on 2026-12-04 |
 | `windows-x64` (Windows 10/11, x86-64) | **Experimental** | runs with the kernel32 stand-ins: 203 / 45 / 281 pass (2026-12-04, after #1552); every real `.exe` is checked by `check_pe` | the same 36 programs and 11 interop programs on a GitHub Windows runner (`okaycodegen-run`); last checked run on `main` passed on 2026-12-04 |
-| macOS, Windows on ARM, iOS | **Planned**, parked (CLAUDE.md rule 14) | none | none |
+| `ios-arm64` (iPhone), `ios-sim-arm64` (its simulator) | **Experimental** (2026-12-24): apps with UIKit through `okay.ios` | none: the object files are checked and linked (`tests/ios/run_ios.sh`) | not on a phone; one app, okayappnew, is tried in Apple's simulator on GitHub's Mac runner |
+| macOS, Windows on ARM | **Planned**, parked (CLAUDE.md rule 14) | none | none |
 | Android | **Incomplete**: no Android target; ARM64 objects for an Android `.so` are written but never linked or run on a device | | none |
 | `wasm32` (WebAssembly in a browser) | **Experimental** (2026-12-12) | runs in headless Chromium: 709 of the 748 programs of `tests/both` and `tests/run` give the native output; 39 need files, sockets, processes or a deeper stack than a page has (`tests/wasm/expect_fail.txt`) | Chromium only (the headless one in our test container); not yet Firefox, Safari or a phone |
 
@@ -240,9 +241,13 @@ the failed check's position (an object has no trace table) and ends the process 
   principle go into an Android `.so` built with the NDK. No AArch64 shared library has been linked, and nothing has
   run on an Android device. The engine's Android support (`platform/android/`) does not use OkayScript's native
   compiler.
-- **iOS and macOS: Planned, parked** (CLAUDE.md rule 14; design note 6.4). They need Mach-O object and executable
-  writers and calls through `libSystem` (macOS system calls are not a stable interface). Neither exists. The engine's
-  iOS app (`platform/ios/`) does not use the native compiler.
+- **iOS: Experimental** (2026-12-24). `--target ios-arm64` and `ios-sim-arm64` write a Mach-O object that Apple's linker
+  makes an app from, with UIKit through [okay.ios](Standard-Library-Reference#okayios). No threads, files through
+  `okay.fs`, sockets or debug information yet, and never run on a phone. How to build one:
+  [Compiler Commands and Options](Compiler-Commands-and-Options#iphone-apps---target-ios-arm64). The engine's iOS app
+  (`platform/ios/`) does not use the native compiler.
+- **macOS: Planned, parked** (CLAUDE.md rule 14; design note 6.4). The iOS object writer is most of what it needs; the
+  system library's calls and a target are missing.
 - **Windows on ARM: Planned, parked** (needs ARM64 COFF and the ARM64 Windows convention).
 - **Freestanding** (no OS: kernels, boot code): **Experimental** (2026-12-10, design note 123): `--freestanding
   --entry NAME` for linux-x64 and linux-arm64 machine code (ELF executables and objects), no system call in the

@@ -1,0 +1,6 @@
+// OS2156: what calling an `own` function value gives may look into what it captured, which ends with it
+class Bag { public string_view v = "" }
+function Via(Bag b, own () => string_view f) { b.v = f() }
+function Go(Bag b) { string s = string("abc")
+    Via(b, own () => s.AsStr()) }
+print(1)

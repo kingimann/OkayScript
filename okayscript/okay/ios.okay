@@ -1,0 +1,768 @@
+module okay.ios
+import okay.ios.objc
+
+// okay.ios: iPhone apps in OkayScript, with Apple's own controls (UIKit), for `--target ios-arm64` and `ios-sim-arm64`.
+// No Swift and no web view: the program's `export "C" function main` calls Start, and Apple's linker makes the app from
+// the object file `okayscript build` writes and an Info.plist.
+//
+//   module hello
+//   import okay.ios
+//
+//   export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
+//       return ios.Start(argc, argv, own () => ios.Screen("Hello", own (ios.View screen) => {
+//           ios.View column = ios.Column(12)
+//           ios.Add(column, ios.Label("Hello, iPhone", ios.Style.Title))
+//           ios.Add(column, ios.Button("Tap me", own (ios.View _b) => { print("tapped") }))
+//           ios.Fill(ios.Body(screen), column, 16)
+//       }))
+//   }
+//
+// The Info.plist must name the scene delegate class OkayScene (UIApplicationSceneManifest, UISceneConfigurations,
+// UIWindowSceneSessionRoleApplication, UISceneDelegateClassName).
+//
+// A View is any UIKit object (okay.ios.objc's Id): what this module has no function for is one objc.Send away. Views are
+// laid out by Apple's Auto Layout: put them in a Column or a Row, and Fill or pin the outermost one. Text follows the
+// person's text size, and the named colours follow light and dark mode. Everything runs on the main thread, in handlers.
+//
+// Our own code, written from Apple's UIKit, Foundation and Core Graphics reference pages of the classes and functions
+// used here.
+
+public type View = objc.Id
+
+extern "C" {
+    function UIApplicationMain(int argc, ptr<ptr<unsigned char>> argv, long principal, long delegate) -> int
+    function UIImageJPEGRepresentation(long image, double quality) -> long
+    function UIGraphicsBeginImageContextWithOptions(double width, double height, bool opaque, double scale)
+    function UIGraphicsGetImageFromCurrentImageContext() -> long
+    function UIGraphicsEndImageContext()
+    function UIRectFill(double x, double y, double width, double height)
+    function NSSearchPathForDirectoriesInDomains(unsigned long folder, unsigned long domains, bool expand) -> long
+}
+
+// ---- starting
+
+long rootKept = 0       // what makes the first screen (objc.Keep)
+long window = 0
+long pictures = 0       // the pictures of files, by path (NSCache)
+
+// Runs the app; it does not come back. `root` makes the first screen (a Screen, Navigation or Tabs).
+public function Start(int argc, ptr<ptr<unsigned char>> argv, own () => View root) -> int {
+    rootKept = objc.Keep(own (long _none) => {
+        objc.Send(window, "setRootViewController:", root())
+    })
+    unsafe {
+        View app = objc.NewClass("OkayApp", "UIResponder")
+        objc.Conform(app, "UIApplicationDelegate")
+        objc.Register(app)
+        View scene = objc.NewClass("OkayScene", "UIResponder")
+        objc.Conform(scene, "UIWindowSceneDelegate")
+        objc.Method(scene, "scene:willConnectToSession:options:", "v@:@@@", okay_ios_scene as ptr<unsigned char>)
+        objc.Register(scene)
+        View screen = objc.NewClass("OkayScreen", "UIViewController")
+        objc.Method(screen, "viewWillAppear:", "v@:B", okay_ios_appear as ptr<unsigned char>)
+        objc.Register(screen)
+        View list = objc.NewClass("OkayList", "UITableView")
+        objc.Conform(list, "UITableViewDataSource")
+        objc.Conform(list, "UITableViewDelegate")
+        objc.Method(list, "tableView:numberOfRowsInSection:", "q@:@q", okay_ios_rows as ptr<unsigned char>)
+        objc.Method(list, "tableView:cellForRowAtIndexPath:", "@@:@@", okay_ios_row as ptr<unsigned char>)
+        objc.Method(list, "tableView:didSelectRowAtIndexPath:", "v@:@@", okay_ios_chosen as ptr<unsigned char>)
+        objc.Method(list, "tableView:willDisplayCell:forRowAtIndexPath:", "v@:@@@", okay_ios_shown as ptr<unsigned char>)
+        objc.Method(list, "tableView:estimatedHeightForRowAtIndexPath:", "d@:@@", okay_ios_guess as ptr<unsigned char>)
+        objc.Register(list)
+        View picker = objc.NewClass("OkayPicker", "NSObject")
+        objc.Conform(picker, "UINavigationControllerDelegate")
+        objc.Conform(picker, "UIImagePickerControllerDelegate")
+        objc.Method(picker, "imagePickerController:didFinishPickingMediaWithInfo:", "v@:@@", okay_ios_picked as ptr<unsigned char>)
+        objc.Method(picker, "imagePickerControllerDidCancel:", "v@:@", okay_ios_not_picked as ptr<unsigned char>)
+        objc.Register(picker)
+        return UIApplicationMain(argc, argv, 0, objc.Text("OkayApp"))
+    }
+}
+
+export "C" function okay_ios_scene(long _self, long _selector, long scene, long _session, long _options) {
+    View old = window   // not 0 when iOS had taken the app's scene away and gives it one again
+    window = objc.Send(objc.Send(objc.Class("UIWindow"), "alloc"), "initWithWindowScene:", scene)
+    objc.Call(rootKept, 0)
+    objc.Send(window, "makeKeyAndVisible")
+    objc.Release(old)
+}
+
+// The app's accent colour: buttons, links and the chosen tab.
+public function Tint(View color) {
+    objc.Send(window, "setTintColor:", color)
+}
+// The first screen made again (after signing out, or when a welcome screen is done).
+public function Restart() {
+    objc.Call(rootKept, 0)
+}
+
+// ---- screens
+
+// A screen: a view controller titled `title`. `build` runs once, just before the person first sees it, and puts its views
+// in Body(screen); OnAppear runs each time it is about to be seen, to bring what it shows up to date.
+public function Screen(string_view title, own (View) => void build) -> View {
+    View s = objc.New("OkayScreen")
+    objc.Send(s, "setTitle:", objc.Text(title))
+    View _kept = objc.Target(s, build, "okayBuild")
+    return s
+}
+// (One handler a screen: another OnAppear takes the place of the first.)
+public function OnAppear(View screen, own (View) => void handler) {
+    View _kept = objc.Target(screen, handler, "okayAppear")
+}
+
+export "C" function okay_ios_appear(long self, long _selector, bool animated) {
+    objc.SendSuper(self, "UIViewController", "viewWillAppear:", if (animated) 1 else 0)
+    if (objc.Attached(self, "okayBuilt") == 0) {
+        Rebuild(self)
+    }
+    objc.Send(objc.Attached(self, "okayAppear"), "fire:", self)
+}
+// The screen's OnAppear handler run now: what it shows has changed.
+public function Refresh(View screen) {
+    objc.Send(objc.Attached(screen, "okayAppear"), "fire:", screen)
+}
+// A view kept with a screen (or another view) under a name, and found again (0: none).
+public function Attach(View owner, string_view name, View view) {
+    objc.Attach(owner, name, view)
+}
+public function Attached(View owner, string_view name) -> View {
+    return objc.Attached(owner, name)
+}
+// The screen emptied and its `build` run again.
+public function Rebuild(View screen) {
+    objc.Attach(screen, "okayBuilt", screen, true)
+    Clear(Body(screen))
+    objc.Send(Body(screen), "setBackgroundColor:", Color("systemBackground"))
+    objc.Send(objc.Attached(screen, "okayBuild"), "fire:", screen)
+}
+
+public function Body(View screen) -> View {
+    return objc.Send(screen, "view")
+}
+public function Clear(View view) {
+    View all = objc.Send(view, "subviews")
+    long n = objc.Send(all, "count")
+    for (long i = 0; i < n; i++) {
+        objc.Send(objc.Send(all, "objectAtIndex:", i), "removeFromSuperview")
+    }
+}
+
+// `first` with a bar for its title, on which Push puts more screens (with a Back button and the swipe back).
+public function Navigation(View first, bool largeTitles = false) -> View {
+    View n = objc.Auto(objc.Send(objc.Send(objc.Class("UINavigationController"), "alloc"), "initWithRootViewController:", first))
+    if (largeTitles) {
+        objc.Send(objc.Send(n, "navigationBar"), "setPrefersLargeTitles:", 1)
+    }
+    return n
+}
+public function Push(View from, View screen) {
+    objc.Send(objc.Send(from, "navigationController"), "pushViewController:animated:", screen, 1)
+}
+public function Pop(View screen) {
+    objc.Send(objc.Send(screen, "navigationController"), "popViewControllerAnimated:", 1)
+}
+// `screen` over `from` as a sheet, and closed again (Dismiss). `then` runs once, when it is gone.
+public function Present(View from, View screen) {
+    objc.Send(from, "presentViewController:animated:completion:", screen, 1, 0)
+}
+// The sheet stays when it is swiped down: only Dismiss closes it.
+public function KeepOpen(View screen) {
+    objc.Send(screen, "setModalInPresentation:", 1)
+}
+public function Dismiss(View screen, own () => void then) {
+    objc.Send(screen, "dismissViewControllerAnimated:completion:", 1, objc.BlockOnce(own (long _none) => { then() }))
+}
+
+// Tabs at the bottom: each screen of `screens` with the title and symbol TabItem gave it.
+public function Tabs(List<View> screens) -> View {
+    View t = objc.New("UITabBarController")
+    View all = objc.New("NSMutableArray")
+    foreach (s in screens) {
+        objc.Send(all, "addObject:", s)
+    }
+    objc.Send(t, "setViewControllers:", all)
+    return t
+}
+public function TabItem(View screen, string_view title, string_view symbol) {
+    View item = objc.Auto(objc.Send(objc.Send(objc.Class("UITabBarItem"), "alloc"), "initWithTitle:image:tag:", objc.Text(title), Symbol(symbol), 0))
+    objc.Send(screen, "setTabBarItem:", item)
+}
+
+// A button in the screen's bar, on the right (or the left), with a symbol; `label` is what VoiceOver says.
+public function BarButton(View screen, string_view symbol, string_view label, bool left, own (View) => void tapped) {
+    View item = objc.Auto(objc.Send(objc.Send(objc.Class("UIBarButtonItem"), "alloc"), "initWithImage:style:target:action:", Symbol(symbol), 0, 0, 0))
+    SetBar(screen, item, left, tapped)
+    objc.Send(item, "setAccessibilityLabel:", objc.Text(label))
+}
+// The same with words; `strong` for the screen's main action.
+public function BarText(View screen, string_view title, bool left, bool strong, own (View) => void tapped) {
+    View item = objc.Auto(objc.Send(objc.Send(objc.Class("UIBarButtonItem"), "alloc"), "initWithTitle:style:target:action:", objc.Text(title), if (strong) 2 else 0, 0, 0))
+    SetBar(screen, item, left, tapped)
+}
+function SetBar(View screen, View item, bool left, own (View) => void tapped) {
+    objc.Send(item, "setTarget:", objc.Target(item, tapped))
+    objc.Send(item, "setAction:", objc.Selector("fire:"))
+    objc.Send(objc.Send(screen, "navigationItem"), if (left) "setLeftBarButtonItem:" else "setRightBarButtonItem:", item)
+}
+
+// ---- layout
+
+// Views one under the other (Column) or side by side (Row), `spacing` points apart, filling the width or height.
+public function Column(double spacing) -> View {
+    View s = objc.New("UIStackView")
+    objc.Send(s, "setAxis:", 1)
+    objc.SendF(s, "setSpacing:", spacing)
+    return s
+}
+// A Row's items are centred on its height, or aligned to its top.
+public function Row(double spacing, bool top = false) -> View {
+    View s = objc.New("UIStackView")
+    objc.SendF(s, "setSpacing:", spacing)
+    objc.Send(s, "setAlignment:", if (top) 1 else 3)
+    return s
+}
+public function Add(View stack, View item) {
+    objc.Send(stack, "addArrangedSubview:", item)
+}
+// Room that takes what is left in a Row or a Column.
+public function Spacer() -> View {
+    View v = objc.New("UIView")
+    Priority(v, "setContentHuggingPriority:forAxis:", 1.0, 0)
+    return v
+}
+// Padding inside a stack.
+public function Inset(View stack, double top, double left, double bottom, double right) {
+    objc.Send(stack, "setLayoutMarginsRelativeArrangement:", 1)
+    objc.SendF(stack, "setDirectionalLayoutMargins:", top, left, bottom, right)
+}
+
+// `view` keeps its natural width (or height) in a stack and other items give way.
+public function Hug(View view, bool vertical = false) {
+    Priority(view, "setContentHuggingPriority:forAxis:", 999.0, if (vertical) 1 else 0)
+    Priority(view, "setContentCompressionResistancePriority:forAxis:", 999.0, if (vertical) 1 else 0)
+}
+function Priority(View view, string_view selector, float priority, long axis) {
+    long s = objc.Selector(selector)
+    unsafe {
+        // UILayoutPriority is a float, not a CGFloat
+        var f = (objc.Address("objc_msgSend") as ptr<unsigned char>) as extern "C" (long, long, float, long) => void
+        f(view, s, priority, axis)
+    }
+}
+
+function Anchor(View a, string_view name, View b, string_view other, double constant) {
+    View c = objc.SendMixed(objc.Send(a, name), "constraintEqualToAnchor:constant:", objc.Send(b, other), 0, constant)
+    objc.Send(c, "setActive:", 1)
+}
+// `child` put in `parent` with its edges `margin` points inside the parent's safe area (clear of the bars and the home
+// indicator); with `edges`, inside the parent itself.
+public function Fill(View parent, View child, double margin = 0.0, bool edges = false) {
+    objc.Send(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    objc.Send(parent, "addSubview:", child)
+    View to = if (edges) parent else objc.Send(parent, "safeAreaLayoutGuide")
+    Anchor(child, "topAnchor", to, "topAnchor", margin)
+    Anchor(child, "leadingAnchor", to, "leadingAnchor", margin)
+    Anchor(child, "trailingAnchor", to, "trailingAnchor", 0.0 - margin)
+    Anchor(child, "bottomAnchor", to, "bottomAnchor", 0.0 - margin)
+}
+// The same, its bottom kept above the keyboard while that is up.
+public function FillAboveKeyboard(View parent, View child, double margin = 0.0) {
+    objc.Send(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    objc.Send(parent, "addSubview:", child)
+    View to = objc.Send(parent, "safeAreaLayoutGuide")
+    Anchor(child, "topAnchor", to, "topAnchor", margin)
+    Anchor(child, "leadingAnchor", to, "leadingAnchor", margin)
+    Anchor(child, "trailingAnchor", to, "trailingAnchor", 0.0 - margin)
+    Anchor(child, "bottomAnchor", objc.Send(parent, "keyboardLayoutGuide"), "topAnchor", 0.0 - margin)
+}
+// `column` in a view that scrolls when it does not fit (small phones, large text), above the keyboard: for forms.
+public function FillScrolling(View parent, View column, double margin) {
+    View scroll = objc.New("UIScrollView")
+    objc.Send(scroll, "setKeyboardDismissMode:", 1)
+    FillAboveKeyboard(parent, scroll)
+    objc.Send(column, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    objc.Send(scroll, "addSubview:", column)
+    View content = objc.Send(scroll, "contentLayoutGuide")
+    Anchor(column, "topAnchor", content, "topAnchor", margin)
+    Anchor(column, "leadingAnchor", content, "leadingAnchor", margin)
+    Anchor(column, "trailingAnchor", content, "trailingAnchor", 0.0 - margin)
+    Anchor(column, "bottomAnchor", content, "bottomAnchor", 0.0 - margin)
+    Anchor(column, "widthAnchor", objc.Send(scroll, "frameLayoutGuide"), "widthAnchor", 0.0 - 2.0 * margin)
+}
+// `child` in the middle of `parent`, at most as wide as it less `margin` on each side.
+public function Center(View parent, View child, double margin = 24.0) {
+    objc.Send(child, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    objc.Send(parent, "addSubview:", child)
+    View to = objc.Send(parent, "safeAreaLayoutGuide")
+    Anchor(child, "centerYAnchor", to, "centerYAnchor", 0.0)
+    Anchor(child, "leadingAnchor", to, "leadingAnchor", margin)
+    Anchor(child, "trailingAnchor", to, "trailingAnchor", 0.0 - margin)
+}
+// A fixed width or height in points (0: left as it is). Called again, it changes them.
+public function Size(View view, double width, double height) {
+    objc.Send(view, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    if (width > 0.0) {
+        SizeOne(view, "widthAnchor", "okayWidth", "okayLeastWidth", width)
+    }
+    if (height > 0.0) {
+        SizeOne(view, "heightAnchor", "okayHeight", "okayLeastHeight", height)
+    }
+}
+// The view's one constraint for a fixed width or height, kept with it under `name`; it takes the place of the least size
+// (AtLeast) kept under `least`.
+function SizeOne(View view, string_view anchor, string_view name, string_view least, double points) {
+    objc.Send(objc.Attached(view, least), "setActive:", 0)
+    objc.Attach(view, least, 0)
+    View c = objc.Attached(view, name)
+    if (c != 0) {
+        objc.SendF(c, "setConstant:", points)
+        return
+    }
+    c = objc.SendF(objc.Send(view, anchor), "constraintEqualToConstant:", points)
+    objc.Attach(view, name, c)
+    objc.Send(c, "setActive:", 1)
+}
+// A control at least 44 points high, the least Apple advises for a finger, or as high as its text needs; a Column with
+// room left gives it to other views. With `wide`, at least 44 points wide too.
+function AtLeast44(View control, bool wide) {
+    objc.Send(control, "setTranslatesAutoresizingMaskIntoConstraints:", 0)
+    Priority(control, "setContentHuggingPriority:forAxis:", 999.0, 1)
+    View high = objc.SendF(objc.Send(control, "heightAnchor"), "constraintGreaterThanOrEqualToConstant:", 44.0)
+    objc.Attach(control, "okayLeastHeight", high)
+    objc.Send(high, "setActive:", 1)
+    if (wide) {
+        View across = objc.SendF(objc.Send(control, "widthAnchor"), "constraintGreaterThanOrEqualToConstant:", 44.0)
+        objc.Attach(control, "okayLeastWidth", across)
+        objc.Send(across, "setActive:", 1)
+    }
+}
+// Corners rounded by `radius` points, what sticks out cut off.
+public function Round(View view, double radius) {
+    objc.SendF(objc.Send(view, "layer"), "setCornerRadius:", radius)
+    objc.Send(view, "setClipsToBounds:", 1)
+}
+public function Background(View view, View color) {
+    objc.Send(view, "setBackgroundColor:", color)
+}
+
+// ---- colours, text and pictures
+
+// One of the system's colours by its name in UIColor, less "Color": "label", "secondaryLabel", "systemBackground",
+// "secondarySystemBackground", "separator", "systemRed", "systemBlue" ... They change with light and dark mode.
+public function Color(string_view name) -> View {
+    return objc.Send(objc.Class("UIColor"), $"{name}Color".AsStr())
+}
+// 0xRRGGBB.
+public function Rgb(unsigned int color) -> View {
+    double r = (((color >> 16) & 255) as double) / 255.0
+    double g = (((color >> 8) & 255) as double) / 255.0
+    double b = ((color & 255) as double) / 255.0
+    return objc.SendF(objc.Class("UIColor"), "colorWithRed:green:blue:alpha:", r, g, b, 1.0)
+}
+
+// How text looks: Apple's text styles, which follow the person's text size.
+public enum Style { Title, Heading, Body, Detail, Small }
+
+function Font(Style style) -> View {
+    string_view name = "UICTFontTextStyleBody"
+    if (style == Style.Title) {
+        name = "UICTFontTextStyleTitle1"
+    } else if (style == Style.Heading) {
+        name = "UICTFontTextStyleHeadline"
+    } else if (style == Style.Detail) {
+        name = "UICTFontTextStyleSubhead"
+    } else if (style == Style.Small) {
+        name = "UICTFontTextStyleFootnote"
+    }
+    return objc.Send(objc.Class("UIFont"), "preferredFontForTextStyle:", objc.Text(name))
+}
+
+// The font of a view that shows text, which changes at once when the person changes their text size.
+function SetFont(View view, Style style) {
+    objc.Send(view, "setFont:", Font(style))
+    objc.Send(view, "setAdjustsFontForContentSizeCategory:", 1)
+}
+
+// Text on as many lines as it needs (`lines` 0) or at most `lines`.
+public function Label(string_view text, Style style = Style.Body, View color = 0, long lines = 0) -> View {
+    View l = objc.New("UILabel")
+    objc.Send(l, "setText:", objc.Text(text))
+    SetFont(l, style)
+    objc.Send(l, "setNumberOfLines:", lines)
+    if (color != 0) {
+        objc.Send(l, "setTextColor:", color)
+    }
+    return l
+}
+public function Centered(View label) -> View {
+    objc.Send(label, "setTextAlignment:", 1)
+    return label
+}
+public function SetText(View view, string_view text) {
+    objc.Send(view, "setText:", objc.Text(text))
+}
+public function SetTextColor(View view, View color) {
+    objc.Send(view, "setTextColor:", color)
+}
+// What VoiceOver calls a view that shows no words of its own. The view is then one thing to VoiceOver, which no longer
+// reads the views in it one by one: not for a list, or a Row with buttons in it.
+public function SetLabel(View view, string_view label) {
+    objc.Send(view, "setIsAccessibilityElement:", 1)
+    objc.Send(view, "setAccessibilityLabel:", objc.Text(label))
+}
+public function Hide(View view, bool hidden) {
+    objc.Send(view, "setHidden:", if (hidden) 1 else 0)
+}
+public function TextOf(View view) -> string {
+    return objc.String(objc.Send(view, "text"))
+}
+
+// One of Apple's SF Symbols ("heart.fill"), and a picture file; 0 when there is none.
+public function Symbol(string_view name) -> View {
+    return objc.Send(objc.Class("UIImage"), "systemImageNamed:", objc.Text(name))
+}
+// (A file's picture is kept in memory while there is room, so give a changed picture a new name.)
+public function ImageFile(string_view path) -> View {
+    if (pictures == 0) {
+        pictures = objc.Retain(objc.New("NSCache"))
+    }
+    View name = objc.Text(path)
+    View image = objc.Send(pictures, "objectForKey:", name)
+    if (image == 0) {
+        image = objc.Send(objc.Class("UIImage"), "imageWithContentsOfFile:", name)
+        if (image != 0) {
+            objc.Send(pictures, "setObject:forKey:", image, name)
+        }
+    }
+    return image
+}
+// The picture made smaller, so that its longer side is at most `most` pixels (each side a whole number, 1 or more), on
+// white where it is see-through; 0 for no picture or an empty one.
+public function Shrink(View image, double most) -> View {
+    // size is a CGSize, two doubles back in d0 and d1: read as the first half of a CGRect
+    objc.Rect size = objc.RectOf(image, "size")
+    if (!(size.x > 0.0 && size.y > 0.0)) {
+        return 0
+    }
+    double longer = if (size.x > size.y) size.x else size.y
+    double by = if (longer > most) most / longer else 1.0
+    double width = Whole(size.x * by, most)
+    double height = Whole(size.y * by, most)
+    unsafe {
+        // drawing also turns the picture upright and leaves its hidden data (such as where it was taken) behind
+        UIGraphicsBeginImageContextWithOptions(width, height, true, 1.0)
+        objc.Send(Color("white"), "setFill")   // an opaque context starts black
+        UIRectFill(0.0, 0.0, width, height)
+        objc.SendF(image, "drawInRect:", 0.0, 0.0, width, height)
+        View made = UIGraphicsGetImageFromCurrentImageContext()
+        UIGraphicsEndImageContext()
+        return made
+    }
+}
+// The whole number nearest `side`, not over `most` and not under 1.
+function Whole(double side, double most) -> double {
+    double n = (side + 0.5) as long as double
+    if (n > most) {
+        n = n - 1.0
+    }
+    return if (n < 1.0) 1.0 else n
+}
+// Its height for a width of 1.
+public function Shape(View image) -> double {
+    objc.Rect size = objc.RectOf(image, "size")
+    return if (size.x > 0.0) size.y / size.x else 1.0
+}
+public function SaveJpeg(View image, string_view path) -> bool {
+    unsafe {
+        return objc.Is(UIImageJPEGRepresentation(image, 0.85), "writeToFile:atomically:", objc.Text(path), 1)
+    }
+}
+// A picture that fills its frame, what does not fit cut off.
+public function Picture(View image) -> View {
+    View v = objc.Auto(objc.Send(objc.Send(objc.Class("UIImageView"), "alloc"), "initWithImage:", image))
+    objc.Send(v, "setContentMode:", 2)
+    objc.Send(v, "setClipsToBounds:", 1)
+    return v
+}
+
+public function SetPicture(View picture, View image) {
+    objc.Send(picture, "setImage:", image)
+}
+
+// ---- controls
+
+// A plain button, a filled one (the main action), and one with a symbol before its text (either may be "").
+public function Button(string_view title, own (View) => void tapped) -> View {
+    View b = objc.Send(objc.Class("UIButton"), "buttonWithType:", 1)
+    objc.Send(b, "setTitle:forState:", objc.Text(title), 0)
+    SetFont(objc.Send(b, "titleLabel"), Style.Detail)   // 15 points at the usual text size, as UIButton's own
+    return Tapped(b, tapped)
+}
+public function FilledButton(string_view title, own (View) => void tapped, bool quiet = false) -> View {
+    View look = objc.Send(objc.Class("UIButtonConfiguration"), if (quiet) "grayButtonConfiguration" else "filledButtonConfiguration")
+    objc.Send(look, "setTitle:", objc.Text(title))
+    objc.Send(look, "setCornerStyle:", 4)
+    View b = objc.Send(objc.Class("UIButton"), "buttonWithType:", 0)
+    objc.Send(b, "setConfiguration:", look)
+    return Tapped(b, tapped)
+}
+// (`label` is what VoiceOver calls it, and `title`, such as a count, its value.)
+public function SymbolButton(string_view symbol, string_view title, string_view label, View color, own (View) => void tapped) -> View {
+    View b = objc.Send(objc.Class("UIButton"), "buttonWithType:", 1)
+    objc.Send(b, "setImage:forState:", Symbol(symbol), 0)
+    if (title.length > 0) {
+        objc.Send(b, "setTitle:forState:", objc.Text($" {title}".AsStr()), 0)
+        objc.Send(b, "setAccessibilityValue:", objc.Text(title))
+    }
+    SetFont(objc.Send(b, "titleLabel"), Style.Detail)
+    objc.Send(b, "setContentHorizontalAlignment:", 4)   // leading: the symbol stays at the edge when the button is wider
+    objc.Send(b, "setTintColor:", color)
+    objc.Send(b, "setAccessibilityLabel:", objc.Text(label))
+    AtLeast44(b, true)
+    return Tapped(b, tapped)
+}
+function Tapped(View control, own (View) => void tapped) -> View {
+    View t = objc.Target(control, tapped)
+    objc.Send(control, "addTarget:action:forControlEvents:", t, objc.Selector("fire:"), 1 << 6)
+    return control
+}
+// `tapped` runs with the view when any view is tapped (a row's picture, a name). To VoiceOver the view is then one button:
+// give it words with SetLabel when it is not a Label.
+public function OnTap(View view, own (View) => void tapped) {
+    View t = objc.Target(view, own (long _gesture) => { tapped(view) })
+    View g = objc.Auto(objc.Send(objc.Send(objc.Class("UITapGestureRecognizer"), "alloc"), "initWithTarget:action:", t, objc.Selector("fire:")))
+    objc.Send(view, "setUserInteractionEnabled:", 1)
+    objc.Send(view, "addGestureRecognizer:", g)
+    objc.Send(view, "setIsAccessibilityElement:", 1)
+    objc.Send(view, "setAccessibilityTraits:", objc.Send(view, "accessibilityTraits") | 1)   // UIAccessibilityTraitButton
+}
+public function Enable(View control, bool on) {
+    objc.Send(control, "setEnabled:", if (on) 1 else 0)
+}
+
+// One line to type in; `changed` runs after each change. `plain` for names and handles: no correction, no capitals.
+public function Field(string_view placeholder, string_view text, bool plain, own (View) => void changed) -> View {
+    View f = objc.New("UITextField")
+    objc.Send(f, "setPlaceholder:", objc.Text(placeholder))
+    if (placeholder.length > 0) {
+        objc.Send(f, "setAccessibilityLabel:", objc.Text(placeholder))   // said also when there is text in it
+    }
+    objc.Send(f, "setText:", objc.Text(text))
+    SetFont(f, Style.Body)
+    objc.Send(f, "setBorderStyle:", 3)
+    objc.Send(f, "setClearButtonMode:", 1)
+    if (plain) {
+        objc.Send(f, "setAutocorrectionType:", 1)
+        objc.Send(f, "setAutocapitalizationType:", 0)
+    }
+    View t = objc.Target(f, changed)
+    objc.Send(f, "addTarget:action:forControlEvents:", t, objc.Selector("fire:"), 1 << 17)
+    objc.Send(f, "addTarget:action:forControlEvents:", f, objc.Selector("resignFirstResponder"), 1 << 19)
+    AtLeast44(f, false)
+    return f
+}
+// Many lines to type in.
+public function Editor(string_view text, own (View) => void changed) -> View {
+    View e = objc.New("UITextView")
+    objc.Send(e, "setText:", objc.Text(text))
+    SetFont(e, Style.Body)
+    View t = objc.Target(e, own (long _note) => {
+        changed(e)
+    })
+    objc.Send(objc.Send(objc.Class("NSNotificationCenter"), "defaultCenter"), "addObserver:selector:name:object:", t,
+              objc.Selector("fire:"), objc.Text("UITextViewTextDidChangeNotification"), e)
+    return e
+}
+public function Focus(View view) {
+    objc.Send(view, "becomeFirstResponder")
+}
+
+// ---- lists
+
+// A list that scrolls: `count` says how many rows, `row` makes the view of one, `chosen` runs when one is tapped. Rows are
+// made as they come on the screen, so a long list costs no more than a short one. Reload asks all three again.
+public function Lines(own () => long count, own (long) => View row, own (long) => void chosen) -> View {
+    View t = objc.New("OkayList")
+    ListHandler(t, "okayCount", own (long to) => {
+        unsafe {
+            *(to as ptr<long>) = count()
+        }
+    })
+    ListHandler(t, "okayRow", own (long to) => {
+        unsafe {
+            *(to as ptr<long>) = row(*(to as ptr<long>))
+        }
+    })
+    ListHandler(t, "okayChosen", own (long to) => {
+        unsafe {
+            chosen(*(to as ptr<long>))
+        }
+    })
+    objc.Attach(t, "okayHeights", objc.New("NSMutableDictionary"))
+    objc.Send(t, "setDataSource:", t)
+    objc.Send(t, "setDelegate:", t)
+    objc.Send(t, "setKeyboardDismissMode:", 1)
+    return t
+}
+function ListHandler(View list, string_view name, own (long) => void handler) {
+    View _kept = objc.Target(list, handler, name)
+}
+// The list's handler `name` run on one number, which it may change.
+function AskList(View list, string_view name, long about) -> long {
+    long[1] box = [about]
+    unsafe {
+        objc.Send(objc.Attached(list, name), "fire:", &box[0] as long)
+    }
+    return box[0]
+}
+export "C" function okay_ios_rows(long self, long _selector, long _table, long _section) -> long {
+    return AskList(self, "okayCount", 0)
+}
+export "C" function okay_ios_row(long self, long _selector, long _table, long path) -> long {
+    View cell = objc.New("UITableViewCell")
+    Fill(objc.Send(cell, "contentView"), AskList(self, "okayRow", objc.Send(path, "row")), 0.0, true)
+    return cell
+}
+export "C" function okay_ios_chosen(long self, long _selector, long table, long path) {
+    objc.Send(table, "deselectRowAtIndexPath:animated:", path, 1)
+    long _row = AskList(self, "okayChosen", objc.Send(path, "row"))
+}
+// The height each row had when it was last seen is the guess for it from then on: with UIKit's own guess, the same for
+// every row, the list would jump when it is reloaded away from its top.
+export "C" function okay_ios_shown(long self, long _selector, long _table, long cell, long path) {
+    double height = objc.RectOf(cell, "frame").height
+    if (height > 1.0) {
+        objc.Send(objc.Attached(self, "okayHeights"), "setObject:forKey:", objc.SendF(objc.Class("NSNumber"), "numberWithDouble:", height), path)
+    }
+}
+export "C" function okay_ios_guess(long self, long _selector, long _table, long path) -> double {
+    View height = objc.Send(objc.Attached(self, "okayHeights"), "objectForKey:", path)
+    return if (height != 0) objc.Number(height, "doubleValue") else -1.0   // UITableViewAutomaticDimension: no guess
+}
+public function Reload(View list) {
+    objc.Send(list, "reloadData")
+}
+// Pulling the list down runs `refresh`.
+public function OnPull(View list, own () => void refresh) {
+    View c = objc.New("UIRefreshControl")
+    View t = objc.Target(c, own (long _sender) => {
+        refresh()
+        objc.Send(c, "endRefreshing")
+    })
+    objc.Send(c, "addTarget:action:forControlEvents:", t, objc.Selector("fire:"), 1 << 12)
+    objc.Send(list, "setRefreshControl:", c)
+}
+
+// ---- asking
+
+// A question over the screen: `yes` (red when `danger`) runs `then`; Cancel does nothing. With `yes` "" it only tells.
+public function Ask(View screen, string_view title, string_view text, string_view yes, bool danger, own () => void then) {
+    View a = objc.Send(objc.Class("UIAlertController"), "alertControllerWithTitle:message:preferredStyle:", objc.Text(title), objc.Text(text), 1)
+    if (yes.length > 0) {
+        // `then` ends with whichever button is pressed; only the two blocks' few bytes stay (objc.BlockOnce)
+        long run = objc.BlockOnce(own (long _action) => { then() })
+        objc.Send(a, "addAction:", objc.Send(objc.Class("UIAlertAction"), "actionWithTitle:style:handler:", objc.Text(yes), if (danger) 2 else 0, run))
+        objc.Send(a, "addAction:", objc.Send(objc.Class("UIAlertAction"), "actionWithTitle:style:handler:", objc.Text("Cancel"), 1, objc.BlockInstead(run)))
+    } else {
+        objc.Send(a, "addAction:", objc.Send(objc.Class("UIAlertAction"), "actionWithTitle:style:handler:", objc.Text("OK"), 1, 0))
+    }
+    Present(screen, a)
+}
+
+// The person's photos, to pick one from: `picked` gets its picture once the photos are gone from the screen, so it may
+// show something itself (nothing runs when they cancel); Retain the picture to keep it. Apple shows the photos
+// itself and gives the app only the one picked, so no permission is asked for.
+public function PickPhoto(View screen, own (View) => void picked) {
+    View p = objc.New("UIImagePickerController")
+    View _kept = objc.Target(p, picked, "okayPicked")
+    View d = objc.New("OkayPicker")
+    objc.Attach(p, "okayPicker", d)   // the picker does not hold its delegate
+    objc.Send(p, "setDelegate:", d)
+    Present(screen, p)
+}
+export "C" function okay_ios_picked(long _self, long _selector, long picker, long info) {
+    objc.Send(picker, "setDelegate:", 0)   // a second tap while it closes picks nothing more
+    View image = objc.Retain(objc.Send(info, "objectForKey:", objc.Text("UIImagePickerControllerOriginalImage")))
+    View handler = objc.Retain(objc.Attached(picker, "okayPicked"))   // the picker may be gone when its dismissal is done
+    Dismiss(picker, own () => {
+        if (image != 0) {
+            objc.Send(handler, "fire:", image)
+        }
+        objc.Release(handler)
+        objc.Release(image)
+    })
+}
+export "C" function okay_ios_not_picked(long _self, long _selector, long picker) {
+    objc.Send(picker, "dismissViewControllerAnimated:completion:", 1, 0)
+}
+
+// ---- files of the app's own, and the clock
+
+// The path of `name` in the app's Documents folder, which stays when the app is updated and is backed up.
+public function PathOf(string_view name) -> string {
+    unsafe {
+        View all = NSSearchPathForDirectoriesInDomains(9, 1, true)
+        return objc.String(objc.Send(objc.Send(all, "firstObject"), "stringByAppendingPathComponent:", objc.Text(name)))
+    }
+}
+// The file's bytes; false when there is none.
+public function ReadFile(string_view path, ref string out) -> bool {
+    View data = objc.Send(objc.Class("NSData"), "dataWithContentsOfFile:", objc.Text(path))
+    if (data == 0) {
+        return false
+    }
+    out = objc.Bytes(data)
+    return true
+}
+// The whole file written, or left as it was (false).
+public function WriteFile(string_view path, string_view bytes) -> bool {
+    return objc.Is(objc.Data(bytes), "writeToFile:atomically:", objc.Text(path), 1)
+}
+public function FileExists(string_view path) -> bool {
+    return objc.Is(objc.Send(objc.Class("NSFileManager"), "defaultManager"), "fileExistsAtPath:", objc.Text(path))
+}
+// Removes the file; never a folder, which would go with all that is in it.
+public function RemoveFile(string_view path) {
+    if (!FileExists(path) || FileExists($"{path}/".AsStr())) {
+        return
+    }
+    objc.Send(objc.Send(objc.Class("NSFileManager"), "defaultManager"), "removeItemAtPath:error:", objc.Text(path), 0)
+}
+// `then` run once, `seconds` from now. The views it captured are not held for it: one that may be gone by then (its screen
+// closed) must be kept with objc.Retain, and let go in `then`.
+public function After(double seconds, own () => void then) {
+    objc.SendMixed(objc.Class("NSTimer"), "scheduledTimerWithTimeInterval:repeats:block:", 0, objc.BlockOnce(own (long _timer) => { then() }), seconds)
+}
+// The first view in `within` (itself too) that VoiceOver calls `label` or that shows it as its text or hint, 0 when there is none:
+// for a program that tries an app out by itself.
+public function Find(View within, string_view label) -> View {
+    if (objc.Is(within, "isHidden")) {
+        return 0
+    }
+    // UIKit fills in a label's own accessibilityLabel only while something like VoiceOver is on, so its text is read too
+    if (Says(within, "accessibilityLabel", label) || Says(within, "text", label) || Says(within, "placeholder", label)) {
+        return within
+    }
+    View all = objc.Send(within, "subviews")
+    long n = objc.Send(all, "count")
+    for (long i = 0; i < n; i++) {
+        View found = Find(objc.Send(all, "objectAtIndex:", i), label)
+        if (found != 0) {
+            return found
+        }
+    }
+    return 0
+}
+function Says(View view, string_view property, string_view words) -> bool {
+    return objc.Is(view, "respondsToSelector:", objc.Selector(property)) && objc.String(objc.Send(view, property)).AsStr() == words
+}
+// The window everything is in.
+public function Window() -> View {
+    return window
+}
+// Seconds since 1970.
+public function UnixTime() -> long {
+    return objc.Number(objc.Send(objc.Class("NSDate"), "date"), "timeIntervalSince1970") as long
+}

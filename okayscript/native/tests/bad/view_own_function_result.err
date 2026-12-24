@@ -1,0 +1,1 @@
+bad/view_own_function_result.okay:3:54: error OS2156: `b.v` would keep a view of the caller's text in a class object, which can outlive it: keep a copy of the text (string(..)) instead
