@@ -24,4 +24,4 @@ class Single {
         f = given
     }
 }
-print(Single(own (long x) => x * s.Length() as long).f(5))   // 15
+print(Single(own (long x) => x * 3).f(5))   // 15

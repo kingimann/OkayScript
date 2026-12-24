@@ -5712,15 +5712,15 @@ private:
                 Consume(*s.expr, true);
                 if (SeesText(t)) {  // round E5, the view rule: the place now looks into what the value looks into
                     std::vector<int> roots;
+                    bool shared = false;
+                    int root = TargetRoot(target, shared);
                     // an `own` function parameter kept in a class object or module variable (when what it gives cannot
                     // hold a view: a call of it there would lose track of what that looks into)
                     const Type* ft = s.expr->ty;
-                    if ((shared || root < 0) && ft && ft->kind == Type::Kind::Func && ft->elem && !SeesText(ft->elem))
+                    if ((shared || root < 0) && ft && ft->kind == Type::Kind::Func && ft->fresult && !SeesText(ft->fresult))
                         GivenRoots(*s.expr, roots);
                     else
                         ViewRoots(*s.expr, roots);
-                    bool shared = false;
-                    int root = TargetRoot(target, shared);
                     KeepView(roots, root, shared, *s.expr, "`" + PlaceText(target) + "`");
                 }
                 if (ContainsGuard(t) && target.kind == ExprKind::Name && target.var >= 0 && target.global < 0) {
