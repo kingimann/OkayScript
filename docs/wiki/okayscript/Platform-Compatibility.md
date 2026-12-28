@@ -242,7 +242,7 @@ the failed check's position (an object has no trace table) and ends the process 
   run on an Android device. The engine's Android support (`platform/android/`) does not use OkayScript's native
   compiler.
 - **iOS: Experimental** (2026-12-24). `--target ios-arm64` and `ios-sim-arm64` write a Mach-O object that Apple's linker
-  makes an app from, with UIKit through [okay.ios](Standard-Library-Reference#okayios). No threads, files through
+  makes an app from, with UIKit through [okay.ios](Standard-Library-Reference#okayios). To try one without a Mac, `--target wasm32 -o app.html` makes a page of it. No threads, files through
   `okay.fs`, sockets or debug information yet, and never run on a phone. How to build one:
   [Compiler Commands and Options](Compiler-Commands-and-Options#iphone-apps---target-ios-arm64). The engine's iOS app
   (`platform/ios/`) does not use the native compiler.

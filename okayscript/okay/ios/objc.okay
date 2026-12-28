@@ -1,7 +1,8 @@
 module okay.ios.objc
 import okay.mem as mem
 
-// okay.ios.objc: Apple's Objective-C runtime from OkayScript, for `--target ios-arm64` and `ios-sim-arm64`: send any
+// okay.ios.objc: Apple's Objective-C runtime from OkayScript, for `--target ios-arm64` and `ios-sim-arm64` (and, for trying
+// an app out in a browser, `wasm32`: there the page's okay_ios_page.js stands in for the parts of UIKit it knows): send any
 // message to any object, make classes whose methods are OkayScript functions, and hand an `own` lambda to Apple's code as
 // a block or as the target of a control. okay.ios is written on it; a program needs it for what okay.ios does not have.
 //
@@ -31,8 +32,6 @@ public struct Rect : Copying {
 extern "C" {
     function objc_getClass(ptr<unsigned char> name) -> long
     function sel_registerName(ptr<unsigned char> name) -> long
-    function objc_msgSend()
-    function objc_msgSendSuper()
     function objc_allocateClassPair(long parent, ptr<unsigned char> name, unsigned long extra) -> long
     function objc_registerClassPair(long made)
     function objc_setAssociatedObject(long object, long key, long value, long policy)
@@ -48,6 +47,22 @@ extern "C" {
     function objc_autoreleasePoolPush() -> long
     function objc_autoreleasePoolPop(long pool)
     function dlsym(long handle, ptr<unsigned char> name) -> long
+}
+
+when os == web {
+    // the same messages as JavaScript functions, which take a fixed list of values
+    extern "C" {
+        function okay_ios_send(long to, long selector, long a, long b, long c, long d) -> long
+        function okay_ios_send_mixed(long to, long selector, long a, long b, ptr<double> four) -> long
+        function okay_ios_send_float(long to, long selector, float a, long b)
+        function okay_ios_send_super(long to, long parent, long selector, long a) -> long
+        function okay_ios_number(long to, long selector, long a) -> double
+    }
+} else {
+    extern "C" {
+        function objc_msgSend()
+        function objc_msgSendSuper()
+    }
 }
 
 // `s` with the 0 byte C wants after it.
@@ -76,8 +91,12 @@ public function Class(string_view name) -> Id {
 public function Send(Id to, string_view selector, long a = 0, long b = 0, long c = 0, long d = 0) -> long {
     long s = Selector(selector)
     unsafe {
-        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, long, long) => long
-        return f(to, s, a, b, c, d)
+        when os == web {
+            return okay_ios_send(to, s, a, b, c, d)
+        } else {
+            var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, long, long) => long
+            return f(to, s, a, b, c, d)
+        }
     }
 }
 
@@ -91,8 +110,26 @@ public function SendF(Id to, string_view selector, double x, double y = 0.0, dou
 public function SendMixed(Id to, string_view selector, long a, long b, double x, double y = 0.0, double z = 0.0, double w = 0.0) -> long {
     long s = Selector(selector)
     unsafe {
-        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, double, double, double, double) => long
-        return f(to, s, a, b, x, y, z, w)
+        when os == web {
+            double[4] four = [x, y, z, w]
+            return okay_ios_send_mixed(to, s, a, b, &four[0])
+        } else {
+            var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long, long, double, double, double, double) => long
+            return f(to, s, a, b, x, y, z, w)
+        }
+    }
+}
+
+// The same for the few arguments that are a C `float` and not a CGFloat (a UILayoutPriority), before a whole number.
+public function SendFloat(Id to, string_view selector, float x, long a = 0) {
+    long s = Selector(selector)
+    unsafe {
+        when os == web {
+            okay_ios_send_float(to, s, x, a)
+        } else {
+            var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, float, long) => void
+            f(to, s, x, a)
+        }
     }
 }
 
@@ -103,8 +140,12 @@ public function Is(Id to, string_view selector, long a = 0, long b = 0) -> bool 
 public function Number(Id to, string_view selector, long a = 0) -> double {
     long s = Selector(selector)
     unsafe {
-        var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long) => double
-        return f(to, s, a)
+        when os == web {
+            return okay_ios_number(to, s, a)
+        } else {
+            var f = (objc_msgSend as ptr<unsigned char>) as extern "C" (long, long, long) => double
+            return f(to, s, a)
+        }
     }
 }
 // A property that is a CGRect, or a CGSize or CGPoint (its two numbers in x and y), read through key-value coding, which
@@ -217,10 +258,14 @@ public function Register(Id made) {
 // `selector` as the parent of `parentOf`'s class does it: for a method of ours that adds to its parent's.
 public function SendSuper(Id object, string_view parent, string_view selector, long a = 0) -> long {
     long s = Selector(selector)
-    long[2] to = [object, Class(parent)]
     unsafe {
-        var f = (objc_msgSendSuper as ptr<unsigned char>) as extern "C" (long, long, long) => long
-        return f(&to[0] as long, s, a)
+        when os == web {
+            return okay_ios_send_super(object, Class(parent), s, a)
+        } else {
+            long[2] to = [object, Class(parent)]
+            var f = (objc_msgSendSuper as ptr<unsigned char>) as extern "C" (long, long, long) => long
+            return f(&to[0] as long, s, a)
+        }
     }
 }
 

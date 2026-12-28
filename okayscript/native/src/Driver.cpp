@@ -154,7 +154,8 @@ int Help(bool asked) {
     o << "usage: okayscript <command> <file.okay> ...\n"
          "  build  <file.okay>   compile to a native executable ([-o <exe>] [--target <t>] [-O] [--release] [--ir] [--asm]\n"
          "                       [--map <file>] [--no-opt] [--emit exe|obj|runtime] [--shared-runtime] [--panic-hook];\n"
-         "                       --target wasm32: [--site <folder> [--package]] [--source-map] [--no-threads] [--no-jspi])\n"
+         "                       --target wasm32: [--site <folder> [--package]] [--source-map] [--no-threads] [--no-jspi],\n"
+         "                       or -o <name>.html: one page with everything in it)\n"
          "  run    <file.okay>   compile natively and run it ([args...])\n"
          "  check  <file.okay>   find mistakes without building ([--target <t>] [--emit exe|obj] [--visibility-list])\n"
          "  script <file.okay>   run it on the script VM, the engine's scripting mode ([limits] before the file, [args...])\n"
@@ -713,7 +714,8 @@ int Compile(const Options& o, std::vector<unsigned char>& exe, std::string& modu
         std::vector<WasmBoundary> all = wo.exports;
         all.insert(all.end(), wo.imports.begin(), wo.imports.end());
         wo.structs = WasmStructLayouts(*p, all);
-        wo.threads = !o.noThreads;
+        // an app of okay.ios draws its page itself, so it stays on the page's own thread
+        wo.threads = !o.noThreads && std::find(moduleNames.begin(), moduleNames.end(), "okay.ios.objc") == moduleNames.end();
         wo.unwind = o.noJspi;
         std::vector<okaycodegen::Image::LineRow> rows;
         if (o.sourceMap) wo.lines = &rows;
@@ -870,6 +872,39 @@ const char* kSitePage =
     "</html>\n";
 
 int RunEmbedded(const char* name, const char* source, std::vector<std::string>& args);
+
+// `text` ends with `end`.
+bool EndsWith(const std::string& text, const std::string& end) {
+    return text.size() > end.size() && text.compare(text.size() - end.size(), end.size(), end) == 0;
+}
+
+// The JavaScript written for a wasm32 program: the loader, and for an app of okay.ios the page that stands in for the
+// iPhone.
+std::string WebScript(const std::vector<std::string>& moduleNames) {
+    std::string js = WebLoaderSource();
+    if (std::find(moduleNames.begin(), moduleNames.end(), "okay.ios.objc") != moduleNames.end()) js += IosPageSource();
+    return js;
+}
+
+// `-o app.html`: one page with the loader and the module (as base64) in it, which a browser also opens from a folder.
+std::string OnePage(const std::string& title, const std::string& script, const std::vector<unsigned char>& wasm) {
+    std::string page =
+        "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
+        "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content\">\n"
+        "<title>" + title + "</title>\n</head>\n<body>\n<script type=\"module\">\n" + script +
+        "\nconst OKAY_PROGRAM = \"";
+    const char* digits = okayscript::detail::Base64Chars(false);
+    for (std::size_t i = 0; i < wasm.size(); i += 3) {
+        const std::size_t left = wasm.size() - i;
+        const unsigned v = (wasm[i] << 16) | (left > 1 ? wasm[i + 1] << 8 : 0) | (left > 2 ? wasm[i + 2] : 0);
+        page += digits[v >> 18];
+        page += digits[(v >> 12) & 63];
+        page += left > 1 ? digits[(v >> 6) & 63] : '=';
+        page += left > 2 ? digits[v & 63] : '=';
+    }
+    page += "\";\nrunOkayScript(Uint8Array.from(atob(OKAY_PROGRAM), (c) => c.charCodeAt(0)));\n</script>\n</body>\n</html>\n";
+    return page;
+}
 
 // --site: the page beside app.wasm and app.js when there is none; --package: src/package.okay run on the folder.
 int FinishSite(const Options& o) {
@@ -1074,6 +1109,9 @@ int NativeMain(int argc, char** argv) {
     if (o.sourceMap && o.target != Target::Wasm32)
         return Usage("--source-map is for --target wasm32 (native programs carry DWARF or a PDB)");
     if (!o.site.empty()) o.output = SiteFile(o.site, "app.wasm");
+    const bool onePage = o.target == Target::Wasm32 && EndsWith(o.output, ".html");
+    if (onePage && o.sourceMap) return Usage("--source-map writes a file beside the module: use -o <name>.wasm");
+    if (onePage) o.noThreads = true;  // a page opened from a folder has no shared memory
     if ((o.command == "run" || o.command == "profile" || o.command == "debug") && o.target != HostTarget())
         return Usage(std::string("`run` runs ") + TargetName(HostTarget()) + " programs on this machine; build a " +
                      TargetName(o.target) +
@@ -1106,17 +1144,22 @@ int NativeMain(int argc, char** argv) {
     }
     if (rc != 0 || o.command == "check") return rc;
     if (o.command == "build" || o.command == "debug") {
+        if (onePage) {
+            std::string title = o.output.substr(o.output.find_last_of("/\\") + 1);
+            const std::string page = OnePage(title.substr(0, title.size() - 5), WebScript(moduleNames), exe);
+            exe.assign(page.begin(), page.end());
+        }
         if (!WriteExecutable(o.output, exe)) {
             std::cerr << "okayscript: can't write " << o.output << "\n";
             return 73;
         }
-        if (o.target == Target::Wasm32 && o.output != "/dev/null") {
+        if (o.target == Target::Wasm32 && !onePage && o.output != "/dev/null") {
             // the loader beside the module: prog.wasm, prog.js (an ES module: loadOkayScript, runOkayScript)
             std::string js = o.output;
             if (js.size() > 5 && js.compare(js.size() - 5, 5, ".wasm") == 0) js.resize(js.size() - 5);
             js += ".js";
             std::ofstream jf(js, std::ios::binary);
-            jf << WebLoaderSource();
+            jf << WebScript(moduleNames);
             jf.close();
             if (!jf) {
                 std::cerr << "okayscript: can't write " << js << "\n";

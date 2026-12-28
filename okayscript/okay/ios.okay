@@ -244,12 +244,7 @@ public function Hug(View view, bool vertical = false) {
     Priority(view, "setContentCompressionResistancePriority:forAxis:", 999.0, if (vertical) 1 else 0)
 }
 function Priority(View view, string_view selector, float priority, long axis) {
-    long s = objc.Selector(selector)
-    unsafe {
-        // UILayoutPriority is a float, not a CGFloat
-        var f = (objc.Address("objc_msgSend") as ptr<unsigned char>) as extern "C" (long, long, float, long) => void
-        f(view, s, priority, axis)
-    }
+    objc.SendFloat(view, selector, priority, axis)   // UILayoutPriority is a float, not a CGFloat
 }
 
 function Anchor(View a, string_view name, View b, string_view other, double constant) {

@@ -59,7 +59,8 @@ One command, `okayscript`, holds two different things. The **command** says whic
 usage: okayscript <command> <file.okay> ...
   build  <file.okay>   compile to a native executable ([-o <exe>] [--target <t>] [--release] [--ir] [--asm]
                        [--map <file>] [--no-opt] [--emit exe|obj|runtime] [--shared-runtime] [--panic-hook];
-                       --target wasm32: [--site <folder> [--package]] [--source-map] [--no-threads] [--no-jspi])
+                       --target wasm32: [--site <folder> [--package]] [--source-map] [--no-threads] [--no-jspi],
+                       or -o <name>.html: one page with everything in it)
   run    <file.okay>   compile natively and run it ([args...])
   check  <file.okay>   find mistakes without building ([--target <t>] [--emit exe|obj] [--visibility-list])
   script <file.okay>   run it on the script VM, the engine's scripting mode ([limits] before the file, [args...])
@@ -129,6 +130,7 @@ other files are found through `import` ("one source file at a time" is a usage e
 | `--target <t>` | `linux-x64`, `linux-arm64`, `windows-x64`, `wasm32`, `ios-arm64` or `ios-sim-arm64` | the machine the compiler runs on (`windows-x64` for `okayscript.exe`, `linux-x64` everywhere else, also on ARM64 Linux) |
 | `--no-threads` | wasm32 only: one thread and plain (not shared) memory, for hosts that refuse shared memory (Supabase's Edge Runtime); starting a thread then fails (EAGAIN) | threads on: a program that can start one gets shared memory and runs in Web Workers |
 | `--site <folder>` | wasm32 only, **Experimental** (2026-12-12, branch `claude/okayscript-web-9`, in review): writes `app.wasm` and `app.js` into the folder (made if needed), and `index.html` when the folder has none (a page that only starts the module); `-o` is not used with it | none |
+| `-o <name>.html` | wasm32 only, **Experimental** (2026-12-28): one page with the loader and the program in it, which a browser opens from a folder too; without threads and without `--source-map` | `<file>.wasm` and its loader |
 | `--package` | with `--site`, **Experimental** (same branch): makes the folder ready to publish: a copy of every file but the pages, `.map` and `.gz` files named by its content (`app.<12 hex digits>.wasm`, FNV-1a), each page naming those copies, a gzip copy (`x.gz`, our own DEFLATE from okay.compress) of each text and WebAssembly file that it makes smaller, and `okay-package.txt` so that the next run takes it all back first. The plain names stay, for pages a server draws itself | off |
 | `--source-map` | wasm32 only, **Experimental** (same branch): `<output>.map`, a Source Map revision 3 file from the back end's line table (columns are byte offsets in the module, as browsers read a module's map; the sources' text inside it), and a `sourceMappingURL` section in the module naming it | off |
 | `--deps <file>` | **Experimental** (same branch): writes the program's own source files to `<file>`, one a line (the standard library's left out); what `okayscript serve --app` watches | none |
@@ -293,6 +295,16 @@ cp Info.plist App.app/
 The program gives its own `export "C" function main` ([okay.ios](Standard-Library-Reference#okayios) shows one), and
 `Info.plist` names the scene delegate class `OkayScene`. An app for a phone must also be signed with an Apple account; the
 compiler does not do that. [okayappnew](https://github.com/kingimann/okayappnew) is a whole app with these files.
+
+To try the app without a Mac, build the same program as a page (**Experimental**, 2026-12-28) and open it in any browser:
+
+```text
+okayscript build app.okay --target wasm32 -o app.html
+```
+
+It looks and works much like the app but is drawn by the browser, not by Apple's controls, so try the real app before you
+publish it. The browser's console names each message the page does not know. How it works, and what it lacks:
+`docs/design/okayscript_wasm.md`, section 5b.
 
 Not there yet, and refused while compiling: threads, C functions with `...`, `--shared-runtime`, `--emit runtime`,
 `--freestanding` and `--panic-hook`. `okay.fs`, `okay.net` and `okay.process` compile but answer ENOSYS: use okay.ios's

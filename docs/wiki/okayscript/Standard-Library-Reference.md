@@ -4322,9 +4322,9 @@ malformed token: two parts (a token has three: header.payload.signature)
 ## okay.ios
 
 Files: `okayscript/okay/ios.okay`, `okayscript/okay/ios/objc.okay`; `import okay.ios`, `import okay.ios.objc`.
-**Experimental** (2026-12-24), only for `--target ios-arm64` and `ios-sim-arm64`
+**Experimental** (2026-12-24), for `--target ios-arm64` and `ios-sim-arm64`, and for `wasm32` to try an app in a browser
 ([building an iPhone app](Compiler-Commands-and-Options#iphone-apps---target-ios-arm64)). The tests here
-(`okayscript/native/tests/ios/run_ios.sh`) check the object files; a whole app made with it,
+(`okayscript/native/tests/ios/run_ios.sh`) check the object files and use a small app in a browser (`tests/wasm/ios/`); a whole app made with it,
 [okayappnew](https://github.com/kingimann/okayappnew), is what tries it in Apple's simulator.
 
 `okay.ios` makes native iPhone screens out of Apple's own controls (UIKit), with no web view and no Swift:
@@ -4373,7 +4373,7 @@ What some of them do that their names do not say:
 - A list remembers the heights of the rows it has shown, so that `Reload` does not make it jump.
 
 **okay.ios.objc** is the bridge below it, for what okay.ios has no function for: `Send(object, "selector:", ...)` with up
-to four objects or whole numbers, `SendF` and `SendMixed` with `CGFloat`s, `Is`, `Number` and `RectOf` for the answers
+to four objects or whole numbers, `SendF` and `SendMixed` with `CGFloat`s, `SendFloat` with a `float`, `Is`, `Number` and `RectOf` for the answers
 that are not those, `Text`/`String` and `Data`/`Bytes` for NSString and NSData, `NewClass`, `Method`, `Conform` and
 `Register` for a class whose methods are `export "C"` functions, `Target` and `Block` to hand an `own` lambda to Apple's
 code, and `Attach`/`Attached`. The number and kinds of a message's arguments are not checked; a selector the object does

@@ -21,6 +21,10 @@ const char* StandInSource();
 // .wasm (docs/design/okayscript_wasm.md).
 const char* WebLoaderSource();
 
+// okayscript/native/src/web/okay_ios_page.js: written after the loader for a program that imports okay.ios, whose page
+// stands in for the iPhone (docs/design/okayscript_wasm.md 5b).
+const char* IosPageSource();
+
 // okayscript/native/src/serve.okay: the development server `okayscript serve` builds and runs (Driver.cpp, ServeCommand;
 // docs/design/okayscript_web.md, W6).
 const char* ServeSource();

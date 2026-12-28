@@ -1,0 +1,105 @@
+module app
+import okay.ios
+import okay.ios.objc
+
+// A small iPhone app run_ios_js uses in a browser: a kept note, a list, a second screen, questions, a picture.
+class Notes {
+    internal List<string> all = List<string>()
+}
+private Notes? kept
+private ios.View list = 0
+private ios.View count = 0
+
+export "C" function main(int argc, ptr<ptr<unsigned char>> argv) -> int {
+    print("main")
+    Notes notes = Notes()
+    kept = notes
+    string note = string("")
+    if (ios.ReadFile(ios.PathOf("note.txt").AsStr(), ref note)) {
+        notes.all.Add(note)
+    }
+    return ios.Start(argc, argv, own () => {
+        ios.View first = ios.Navigation(ios.Screen("Notes", BuildNotes))
+        ios.TabItem(first, "Notes", "house")
+        ios.View about = ios.Navigation(ios.Screen("About", BuildAbout))
+        ios.TabItem(about, "About", "person")
+        List<ios.View> tabs = List<ios.View>()
+        tabs.Add(first)
+        tabs.Add(about)
+        return ios.Tabs(tabs)
+    })
+}
+
+function All() -> Notes {
+    match (kept) {
+        Has(n) => return n
+        None => panic("main made it")
+    }
+}
+
+function BuildNotes(ios.View screen) {
+    ios.BarButton(screen, "square.and.pencil", "New note", false, own (ios.View from) => {
+        ios.Present(screen, ios.Navigation(ios.Screen("New", BuildNew)))
+    })
+    list = ios.Lines(own () => All().all.Length() as long, own (long row) => {
+        ios.View line = ios.Row(8.0)
+        ios.Add(line, ios.Label(All().all[row as unsigned long].AsStr()))
+        ios.Add(line, ios.Button("Star", own (ios.View b) => { objc.Send(b, "setTitle:forState:", objc.Text("Starred")) }))
+        ios.Inset(line, 10.0, 16.0, 10.0, 16.0)
+        return line
+    }, own (long row) => {
+        ios.Push(screen, ios.Screen("Note", own (ios.View one) => {
+            ios.Center(ios.Body(one), ios.Label($"note {row}".AsStr(), ios.Style.Title))
+        }))
+    })
+    ios.Fill(ios.Body(screen), list)
+}
+
+function BuildNew(ios.View screen) {
+    ios.View text = ios.Editor("", own (ios.View e) => {
+        string now = ios.TextOf(e)
+        ios.SetText(count, $"{now.Length()} bytes".AsStr())
+    })
+    ios.SetLabel(text, "Note text")
+    count = ios.Label("0 bytes", ios.Style.Small)
+    ios.BarText(screen, "Save", false, true, own (ios.View _b) => {
+        string written = ios.TextOf(text)
+        ios.Ask(screen, "Keep it?", "It goes in a file.", "Keep", false, own () => {
+            unsafe { print(ios.WriteFile(ios.PathOf("note.txt").AsStr(), written.AsStr())) }
+            All().all.Add(string(written.AsStr()))
+            ios.Dismiss(screen, own () => {
+                ios.Reload(list)
+                print("closed")
+            })
+        })
+    })
+    ios.View column = ios.Column(8.0)
+    ios.Add(column, text)
+    ios.Add(column, count)
+    ios.FillAboveKeyboard(ios.Body(screen), column, 16.0)
+}
+
+function BuildAbout(ios.View screen) {
+    ios.View column = ios.Column(12.0)
+    ios.View picture = ios.Picture(ios.Symbol("person"))
+    ios.SetLabel(picture, "Your picture")
+    ios.Size(picture, 80.0, 60.0)
+    ios.OnTap(picture, own (ios.View _v) => {
+        ios.PickPhoto(screen, own (ios.View image) => {
+            ios.View small = ios.Shrink(image, 40.0)
+            print(ios.SaveJpeg(small, ios.PathOf("face.jpg").AsStr()))
+            print(ios.Shape(ios.ImageFile(ios.PathOf("face.jpg").AsStr())))
+            ios.SetPicture(picture, small)
+        })
+    })
+    ios.View row = ios.Row(0.0)
+    ios.Add(row, picture)
+    ios.Add(row, ios.Spacer())
+    ios.Add(column, row)
+    ios.Add(column, ios.Label("Heading", ios.Style.Heading))
+    ios.Add(column, ios.Button("Stop", own (ios.View _b) => {
+        List<int> none = List<int>()
+        print(none[3])
+    }))
+    ios.FillScrolling(ios.Body(screen), column, 16.0)
+}

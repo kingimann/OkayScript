@@ -635,7 +635,10 @@ public:
             Fail("OS2014", prog.line, prog.col,
                  "nothing to run: write statements at the top of the file, or a `function main()`");
         FuncInfo& mainFn = P.funcs[static_cast<std::size_t>(it->second)];
-        if (!mainFn.params.empty())
+        // an iPhone app's `main(int argc, ptr<ptr<unsigned char>> argv)` is the same in a page (the loader gives both)
+        const bool cMain = IosPage() && mainFn.cAbi && mainFn.params.size() == 2 && mainFn.params[0] == i32 &&
+                           mainFn.params[1]->kind == Type::Kind::Ptr;
+        if (!mainFn.params.empty() && !cMain)
             Fail("OS2014", mainFn.decl->line, mainFn.decl->col, "`main` takes no parameters");
         if (mainFn.result != voidT && mainFn.result != i32)
             Fail("OS2014", mainFn.decl->line, mainFn.decl->col, "`main` returns int or nothing");
@@ -3055,6 +3058,13 @@ private:
         P.entryFn = it->second;
     }
     // An object for other code to link (`--emit obj`; a --freestanding executable is not one, design note 123).
+    // An app of okay.ios built for wasm32: it runs in a page (okayscript_wasm.md 5b).
+    bool IosPage() const {
+        if (target != Target::Wasm32) return false;
+        for (const auto& f : P.files)
+            if (f->name == "okay.ios.objc") return true;
+        return false;
+    }
     bool CObject() const { return P.objectMode && !P.freestandingExe; }
     // An `export "C"` or `extern "C"` function's C symbol: its own name (one C function of a name), where C functions may
     // be (sections 21, 33 and 37). Also for the functions of `export "C"` lists (round E8).
@@ -3064,7 +3074,8 @@ private:
         // windows-x64 or linux-arm64 program that imports the module from building: no C program calls into an
         // executable, so there it is an ordinary function with no C symbol (design note 89). In the program's own file
         // it is still a mistake, below.
-        if (!kernel32 && target != Target::LinuxX64 && !CObject() && fd.cExport && !fd.cExtern && ms.file != 0) {
+        // (in a page that shows an iPhone app it is a C function still: the page's classes call it by its address)
+        if (!kernel32 && target != Target::LinuxX64 && !CObject() && fd.cExport && !fd.cExtern && ms.file != 0 && !IosPage()) {
             fi.symbol = ms.name + "." + fd.name;
             return;
         }
