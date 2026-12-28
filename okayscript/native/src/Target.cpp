@@ -10,6 +10,8 @@ const char* TargetName(Target t) {
     case Target::LinuxArm64: return "linux-arm64";
     case Target::WindowsX64: return "windows-x64";
     case Target::Wasm32: return "wasm32";
+    case Target::IosArm64: return "ios-arm64";
+    case Target::IosSimArm64: return "ios-sim-arm64";
     default: return "linux-x64";
     }
 }
@@ -17,17 +19,19 @@ const char* TargetName(Target t) {
 const char* TargetOs(Target t) {
     if (t == Target::WindowsX64) return "windows";
     if (t == Target::Wasm32) return "web";
+    if (IsIos(t)) return "ios";
     return "linux";
 }
 
 const char* TargetArch(Target t) {
-    if (t == Target::LinuxArm64) return "arm64";
+    if (IsArm64(t)) return "arm64";
     if (t == Target::Wasm32) return "wasm32";
     return "x64";
 }
 
 bool ParseTarget(const std::string& name, Target& t) {
-    for (Target c : {Target::LinuxX64, Target::LinuxArm64, Target::WindowsX64, Target::Wasm32})
+    for (Target c : {Target::LinuxX64, Target::LinuxArm64, Target::WindowsX64, Target::Wasm32, Target::IosArm64,
+                     Target::IosSimArm64})
         if (name == TargetName(c)) {
             t = c;
             return true;
@@ -35,7 +39,7 @@ bool ParseTarget(const std::string& name, Target& t) {
     return false;
 }
 
-std::string TargetNames() { return "linux-x64, linux-arm64, windows-x64, wasm32"; }
+std::string TargetNames() { return "linux-x64, linux-arm64, windows-x64, wasm32, ios-arm64, ios-sim-arm64"; }
 
 const std::vector<OsCall>& OsCalls() {
     static const std::vector<OsCall> calls = {

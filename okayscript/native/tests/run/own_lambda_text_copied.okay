@@ -1,0 +1,13 @@
+// An `own` lambda can keep a function value given with `own` and copy the text that calling it gives. By hand: abc.
+class Keeper { public List<Held> all = List<Held>() }
+struct Held { public () => string f }
+function Keep(Keeper k, own () => string f) { k.all.Push(Held { f = f }) }
+function Via(Keeper k, own () => string_view f) {
+    Keep(k, own () => string(f()))
+}
+function Go(Keeper k) { string s = string("abc")
+    Via(k, own () => s.AsStr()) }
+Keeper k = Keeper()
+Go(k)
+string z = string("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")
+print(k.all[k.all.Length() - 1].f())

@@ -359,12 +359,12 @@ public:
         const Token& value = Peek();
         if (value.type != Tok::Ident) Expected("a value of `" + name.text + "`");
         Next();
-        const bool known = isOs ? (value.text == "linux" || value.text == "windows" || value.text == "web")
+        const bool known = isOs ? (value.text == "linux" || value.text == "windows" || value.text == "web" || value.text == "ios")
                                 : (value.text == "x64" || value.text == "arm64" || value.text == "wasm32");
         if (!known)
             Fail("OS2099", value.line, value.column,
                  "`" + value.text + "` is not a value of `" + name.text + "` (" +
-                     (isOs ? std::string("linux, windows or web") : std::string("x64, arm64 or wasm32")) + ")");
+                     (isOs ? std::string("linux, windows, web or ios") : std::string("x64, arm64 or wasm32")) + ")");
         const bool same = value.text == (isOs ? build_.os : build_.arch);
         return eq ? same : !same;
     }

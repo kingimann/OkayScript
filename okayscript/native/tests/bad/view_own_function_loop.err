@@ -1,0 +1,1 @@
+bad/view_own_function_loop.okay:8:17: error OS2158: `f` is given away (`own`) in this loop, and this makes it look into the caller's text: the next round would give that away; keep a copy of the text (string(..)) instead

@@ -1,0 +1,11 @@
+// OS2158: the same, kept through a variable in another `own` lambda
+class Keeper { public List<Held> all = List<Held>() }
+struct Held { public () => string f }
+function Keep(Keeper k, own () => string f) { k.all.Push(Held { f = f }) }
+function Via(Keeper k, own () => string_view f) {
+    string_view v = f()
+    Keep(k, own () => string(v))
+}
+function Go(Keeper k) { string s = string("abcdefghijklmnopqrstuvwxyz0123456789")
+    Via(k, own () => s.AsStr()) }
+print(1)

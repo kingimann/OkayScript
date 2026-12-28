@@ -1,0 +1,27 @@
+// A function value a function was given with `own` can be given on with `own`, and kept in another `own` lambda (it
+// holds no views: the first call checked that, bad/view_own_lambda). Expected output by hand: 3 + 1, then twice that.
+class Keeper {
+    public List<Held> all = List<Held>()
+}
+struct Held {
+    public (long) => long f
+}
+function Keep(Keeper k, own (long) => long f) {
+    k.all.Push(Held { f = f })
+}
+function KeepBoth(Keeper k, own (long) => long f, own (long) => long g) {
+    Keep(k, f)
+    Keep(k, own (long x) => g(x) * 2)
+}
+Keeper k = Keeper()
+string s = string("abc")
+KeepBoth(k, own (long x) => x + 1, own (long x) => x + s.Length() as long - 2)
+print(k.all[0].f(3))
+print(k.all[1].f(3))
+class Single {
+    public (long) => long f
+    public constructor(own (long) => long given) {
+        f = given
+    }
+}
+print(Single(own (long x) => x * 3).f(5))   // 15

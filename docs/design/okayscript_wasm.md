@@ -32,6 +32,8 @@ Nothing here has been run in Firefox or Safari, or on a phone.
 | SIMD vectors (`f32x4`, `i8x16` ...) | Tested and functional | wasm SIMD128; what it lacks (8-bit multiply, 64-bit minimum, maximum and unsigned compares, 64-bit conversions) is done lane by lane, as on x86-64 for what SSE2 lacks; the four SIMD test programs and `raster_bench` give the native output |
 | Random numbers from the browser (`crypto.getRandomValues`) | Not implemented | okay.random needs a seed from the program today, as on native |
 | The page: DOM elements, events, timers, frame calls (`okay.web`) | Tested and functional | Section 5a; one page test in headless Chromium (clicks, typing, a timer, frame calls, classes, the title) |
+| An iPhone app of `okay.ios` in a page | Experimental | Section 5b; a small app and the whole of okayappnew used in headless Chromium |
+| One page with everything in it (`-o <name>.html`) | Tested and functional | The loader and the module (base64) in the page, without threads; opens from a folder too |
 | Browser storage (`localStorage` through `okay.web`) | Tested and functional | Text under a key; the page test reads it back |
 | HTTP requests from a page (`fetch`) | Tested and functional | Section 7b: okay.http's and okay.https's Send, Get and Post through the page's fetch while main waits (JSPI or `--no-jspi`); `tests/wasm/fetch/` (GET, POST with a field and a body, a 404, another origin through CORS, a closed port), in Chromium with and without JSPI |
 | WebSockets, IndexedDB | Not implemented | |
@@ -223,6 +225,28 @@ Inside a handler, `EventTarget`, `EventKey` and `PreventDefault` read and stop t
 being handled). Not yet: the mouse position and other event details, removing a handler, fetch and WebSockets
 (need async as promises), drawing (canvas, WebGL), forms beyond `Value`.
 
+## 5b. An iPhone app in a page (`okay.ios`)
+
+An app made with `okay.ios` compiles for wasm32 unchanged, so that it can be tried without a Mac. It is a stand-in for
+trying the app, not a way to publish it: only the iPhone shows Apple's own controls.
+
+- **The bridge.** `okay.ios.objc` sends its messages through `objc_msgSend` with a type made for each call; on wasm32
+  those are `okay_ios_send` (four whole numbers or objects), `okay_ios_send_mixed` (two and four `CGFloat`s, by address),
+  `okay_ios_send_float`, `okay_ios_send_super` and `okay_ios_number`. The rest of the Objective-C runtime's functions keep
+  their names. A module that uses them has its C functions called through the table (`Check.cpp`, `IosPage`).
+- **The page.** `src/web/okay_ios_page.js` is written after the loader when the program imports `okay.ios`. It has
+  JavaScript classes with UIKit's and Foundation's names whose methods are named by selector, and a class the program
+  makes is a JavaScript class whose methods call the module's table. An object is a number; a text, a number or data is let
+  go when the event that made it ends, unless retained, and a view stays for as long as the page.
+- **Layout.** Stacks are flex boxes. A constraint becomes CSS: a size, a least size, a part of another view's size, the
+  edges and the middle of the parent; in a cell or a scroll view the edges are margins. There is no constraint solver, so a
+  constraint between two views beside each other is not followed, nor are priorities.
+- **Files** are kept in IndexedDB (`options.storage` names the store; the page's path otherwise), read before `main`.
+- **Not known** is said: a message the page has no method for does nothing, gives 0, and is named once in the console. On an
+  iPhone a wrong message ends the app, so the console is worth a look. A program that stops says why on the page.
+- **Not there:** pull to refresh, the share sheet (what is shared can be saved instead), `SFSymbols` beyond the ones drawn in
+  `IOS_SYMBOLS`, and threads.
+
 ## 6. Tests
 
 - `okayscript/native/tests/wasm/run_wasm.sh <okayscript> <check_wasm>`: builds every program of `tests/both/agree`,
@@ -238,6 +262,9 @@ being handled). Not yet: the mouse position and other event details, removing a 
 - `tests/wasm/web/run_todo.js`: the reference application `examples/okayscript_web/todo/` with its own `index.html`:
   items added with Enter and the button, HTML typed in staying text, one marked done, one deleted, the filters, then a
   reload that brings everything back from the page's storage.
+- `tests/wasm/ios/run_ios_page.js`: an `okay.ios` app (section 5b): a note written, kept and there again after a reload, a
+  list and a button in its row, two screens and tabs, a picture picked, made smaller and saved, an app that stops, and the
+  one page of `-o app.html` opened from its folder.
 - `tests/wasm/web/run_web.js`: `okay.web` on a page: three clicks, typing into a field, a timer, frame calls, a class,
   the title and the page's storage, all checked in the DOM after the program set them up and called `web.Run()`.
 - `okayscript/native/build.sh --test` runs both when `node` and the Playwright driver are there, and says it skipped

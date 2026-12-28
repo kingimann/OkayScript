@@ -75,7 +75,7 @@ Not run for this tracker (rows that rest on them say "untested (here)"): the lin
 | Script VM (`okayscript script`, the engine's game scripts) | runs game scripts, async tasks once a frame, typed numbers in `okayscript script` | 137 rows where the VM and the compiler differ (section U of the completeness file) | **one language** for scripts and programs: **unify** (work order steps 6 to 9) |
 | Standard library (`okay.*`, 33 modules, about 30k lines) | text, collections, maths, files, folders, processes, clocks, dates (UTC), threads, sync, async, networking, HTTP/1.1, JSON, CSV, INI, TOML, XML, regular expressions, Base64, checksums, logging, random numbers, tests | time zones, Unicode tables, localization, compression and archives (the engine's OkayScript ports exist, not in `okay.*`), images, audio, PDF, email, matrices, a database client; the VM has a different library surface (U-16) | none: modules are the right shape |
 | Module system | `module a.b` / `import a.b`, files found beside the importing file, beside the program, in the standard library; `engine.*` found from the repository; cycles refused (OS2028) | no project manifest, no dependencies, no versions, no library search path (D-29) | a **package system**: In progress (other session) — **workflow** |
-| Targets | linux-x64 (Complete), linux-arm64 and windows-x64 (Experimental: real runners pass a selected set), `--emit obj` on all three, `--freestanding` ELF | windows-arm64, macOS (parked, rule 14), Android, iOS, 32-bit microcontrollers; wasm32 is Experimental (**wasm**) | none for wasm32: OkayCodegen has its back end (**wasm**) |
+| Targets | linux-x64 (Complete), linux-arm64 and windows-x64 (Experimental: real runners pass a selected set), `--emit obj` on all three, `--freestanding` ELF | ios-arm64 is Experimental (`okay.ios`); windows-arm64, macOS (parked, rule 14), Android, 32-bit microcontrollers; wasm32 is Experimental (**wasm**) | none for wasm32: OkayCodegen has its back end (**wasm**) |
 | Package management | - | everything (D-29): manifest, dependencies, lock file, server, publishing | In progress (other session) — **workflow** |
 | Tooling | `okayscript lsp` (diagnostics, hover, completion, rename, references, signature help), `fmt`, `doc`, `test`, `debug` (gdb, PDB), `profile` (Linux x86-64), `migrate`; a VS Code extension written | the extension never run in VS Code (D-15); semantic tokens and inlay hints (D-12, **diag**); no REPL, no linter beyond warnings OS3001 to OS3006, no benchmark runner, no project templates, no SDK manager | none |
 | Documentation | the wiki source `docs/wiki/okayscript/` (24 pages), every example compiled and run by `scripts/wiki_examples.py` | tutorials per kind of development are not written; the wiki has no Packages page before phase 1 | none |
@@ -149,7 +149,7 @@ from a program: **systems**) and the two can be compared.
 
 | Capability | Status | Evidence | Note |
 |---|---|---|---|
-| Native application compilation and packaging | Not implemented | `src/Target.hpp` (no android-arm64, no iOS) | P-7, P-8 |
+| Native application compilation and packaging | Partially implemented: iOS object files (2026-12-24); packaging by Xcode's tools | `src/Target.hpp` (no android-arm64), `tools/okaycodegen/arm64/ios_macho.cpp` | P-7, P-8 |
 | Touch and gesture handling | Partially implemented (in engine only) | `scripts/okay_api.json` area Input; `okayui/src/OkayUI_Touch.cpp` (C++) | |
 | Responsive mobile interfaces | Partially implemented (in engine only) | `scripts/okay_api.json` area UI | |
 | Camera access | Not implemented | - | |
@@ -162,7 +162,7 @@ from a program: **systems**) and the two can be compared.
 | Background tasks | Not implemented | - | |
 | Application permissions | Not implemented (for OkayScript) | `engine/include/okay/Platform/Mobile.hpp` (C++) | |
 | Platform lifecycle management | Implemented but untested | `engine:platform/mobile.okay` (lifecycle states, power decisions; an engine port) | off on Android and iOS builds, the C++ copy runs there (I-22) |
-| Native Android and iOS API interoperability | Not implemented | - | needs the Android and iOS targets |
+| Native Android and iOS API interoperability | Partially implemented: iOS (2026-12-24) | `okayscript/okay/ios.okay`, `ios/objc.okay` | needs the Android target |
 | App signing and deployment tooling | Not implemented (for OkayScript) | the engine's Android/iOS export is C++ and CI | |
 
 ## 4. Game development (section 4)
@@ -395,7 +395,7 @@ section: In progress (other session) — **db**.
 | JavaScript | Not implemented (for programs) | the engine runs JS game scripts beside OkayScript ones through one API | browser: **web** |
 | Python | Not implemented | - | |
 | Java and Kotlin | Not implemented | - | needs JNI over the C ABI and an Android target |
-| Swift and Objective-C | Not implemented | - | needs macOS/iOS |
+| Swift and Objective-C | Partially implemented: Objective-C on iOS (2026-12-24) | `okayscript/okay/ios/objc.okay` | Swift: only what Objective-C can see |
 | Native operating system libraries | Partially implemented | kernel32 on Windows; user32, gdi32 and comdlg32 loaded while running (okay.window, unverified on Windows); system calls on Linux | **systems** |
 | Existing shared libraries | Partially implemented | `okay/dylib.okay` on Windows (`tests/run/dylib_windows.okay`); refused on Linux (`tests/bad/dylib_linux_program.okay`) | **systems** |
 | REST APIs | Partially implemented | HTTP client (`okay.http.Get/Post`) and JSON | https: **systems** |
@@ -429,7 +429,7 @@ section: In progress (other session) — **db**.
 | A full-stack web application | Not implemented | **web**, a database client |
 | A desktop text editor | Tested and functional (Linux X11; branch `local/okayscript-desktop`) | a real Windows run (built, never run there), packaging; it is `examples/okayscript_desktop/text_editor/text_editor.okay` (open, edit, save, save as, find, undo/redo, clipboard, context menu, more windows), run by `tests/window/run_window.sh` as its own program, driven with simulated keys and clicks, and its saved files compared |
 | An Android application | Not implemented | phase 5 (android-arm64) |
-| An iOS application | Not implemented | macOS/iOS un-parked (rule 14) |
+| An iOS application | Partially implemented (2026-12-24): github.com/kingimann/okayappnew, a social app | a server, signing |
 | A multiplayer game | Partially implemented | the engine's sample games use scripts; no standalone one |
 | A database-backed REST API | Not implemented | phase 4 (database client), https (**systems**) |
 | A dedicated multiplayer server | Not implemented | buildable now on `okay.net` and `okay.async`; not written |

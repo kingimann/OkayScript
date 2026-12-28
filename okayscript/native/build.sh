@@ -82,6 +82,10 @@ mkdir -p "$B/obj" "$B/gen"
   echo "    return R\"OKSTD($(cat "$HERE/src/package.okay")"
   echo ")OKSTD\";"
   echo "}"
+  echo "const char* IosPageSource() {"
+  echo "    return R\"OKSTD($(cat "$HERE/src/web/okay_ios_page.js")"
+  echo ")OKSTD\";"
+  echo "}"
   echo "const char* WebLoaderSource() {"
   echo "    return R\"OKSTD($(cat "$HERE/src/web/okay_loader.js")"
   echo ")OKSTD\";"
@@ -274,6 +278,7 @@ if [[ "${1:-}" == "--test" ]]; then
   else
     echo "wasm32 programs: not run (no node with the Playwright driver)"
   fi
+  bash tests/ios/run_ios.sh "$BP/okayscript" || status=1  # the iPhone targets: their object files checked and linked
   bash tests/both/run_both.sh "$BP/okayscript" || status=1  # run and script agree: one language on both sides (U-18)
   bash tests/shipped_examples.sh "$BP/okayscript" || status=1  # examples/okayscript_native, what releases ship
   # The benchmark check (section 32.5, CLAUDE.md rule 2b): executed instructions of every benchmark at a small size, in

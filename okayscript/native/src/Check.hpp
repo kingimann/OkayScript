@@ -173,6 +173,7 @@ struct VarInfo {
     // value that holds one), kRootShared for a string inside a class object, kRootTemp for a new string of a statement;
     // when one of them changes, moves or is lent with `ref`, this variable cannot be read again until it is set again.
     std::vector<int> viewRoots;
+    bool givenInLoop = false;       // an `own` function parameter given on with `own` inside a loop (GivenRoots)
     int depth = 0;                  // how many scopes deep it was declared (a view cannot be kept in a shallower one)
     std::vector<int> closureCaps;   // a borrowing lambda kept here: the variables it captures (a call may change them)
     bool refLocal = false;          // `ref var x = place` (round E6, X21): x is that place (lentFrom its variable)

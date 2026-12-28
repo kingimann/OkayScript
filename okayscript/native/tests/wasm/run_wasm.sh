@@ -4,7 +4,7 @@
 # the pre-installed headless Chromium (browser_run.js) and their output compared with what the native programs print.
 #   run_wasm.sh <okayscript> <check_wasm> [name-filter]
 # Also: ir_programs (the back end on hand-written IR, when build.sh built wasm_ir_programs beside check_wasm), the
-# JavaScript interop test (interop/), the okay.web page test (web/), hydration (hydrate/), keyed lists (keyed/),
+# JavaScript interop test (interop/), the okay.web page test (web/), an okay.ios app in a page (ios/), hydration (hydrate/), keyed lists (keyed/),
 # client-side routing (route/), the Notes application's OkayScript front end (notes/), the browser APIs (socket/,
 # storage/, canvas/),
 # the calls that wait (wait/), okay.http through the page's fetch (fetch/)
@@ -139,6 +139,14 @@ page_test() {
 page_test interop interop/numbers "$HERE/interop" numbers.okay numbers "$HERE/interop/run_interop.js" "$HERE/interop/numbers.expect"
 # okay.web on a page (web/): clicks, typing, a timer, frame calls, the title, the page's storage
 page_test web web/counter "$HERE/web" counter.okay counter "$HERE/web/run_web.js" "$HERE/web/counter.expect"
+# an iPhone app of okay.ios in a page (ios/), as a module with its loader and as the one page `-o app.html` writes
+if [[ -z "$FILTER" || "ios" == *"$FILTER"* ]]; then
+  if (cd "$HERE/ios" && "$OK" build --target wasm32 app.okay -o "$W/ios_app.html" > "$W/build.txt" 2>&1); then
+    page_test ios ios/app "$HERE/ios" app.okay ios_app "$HERE/ios/run_ios_page.js" "$HERE/ios/app.expect" "$W/ios_app.html"
+  else
+    echo "FAIL wasm ios/app.html: $(head -c 300 "$W/build.txt")"; fail=$((fail + 1))
+  fi
+fi
 # A page made on the server by okay.html (<folder>/page.okay, built for this machine), then a program built for wasm32
 # (<folder>/client.okay) on it, driven by <folder>/<runner>: server_page_test <name> <folder> <runner.js>
 server_page_test() {

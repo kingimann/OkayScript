@@ -1020,6 +1020,7 @@ export async function loadOkayScript(source, options = {}) {
   const stdout = lineWriter(options.stdout || ((t) => console.log(t.replace(/\n$/, ""))));
   const stderr = lineWriter(options.stderr || ((t) => console.error(t.replace(/\n$/, ""))));
   const module = await compileSource(source);
+  if (typeof iosReady === "function") await iosReady(options);
   // A module built for threads (its code can start one) runs here on one thread: its shared memory is made here, and
   // starting a thread fails (EAGAIN, as clone(2) says when it cannot), which the program sees as an error. A program
   // that does start threads runs in workers: runOkayScript (runThreads below).
@@ -1079,6 +1080,7 @@ export async function loadOkayScript(source, options = {}) {
     memory: () => memory,
     write(fd, data) {
       // options.output(fd, bytes): every write as it comes, both streams in their real order (the tests use it)
+      if (fd === 2 && typeof iosEnded === "function") lastWords = (lastWords + new TextDecoder().decode(data)).slice(-4000);
       if (options.output) options.output(fd, data);
       else (fd === 1 ? stdout : stderr).bytes(data);
     },
@@ -1103,6 +1105,38 @@ export async function loadOkayScript(source, options = {}) {
   // one type for such calls (its .length arguments, 64-bit), so the rest are 0. False once the program has ended.
   let ended = null;
   let event = null;  // the event a handler of okay.web's On is running for
+  // A function of the program run by the page of an okay.ios app (okay_ios_page.js), by its address, with 64-bit
+  // arguments: its result. The page calls while the program is running too (a message it sent), so a program that ends
+  // in such a call leaves through everything that is running; the outermost call tells options.onExit.
+  let deep = 0;
+  let inMain = false;
+  let lastWords = "";  // the end of what an okay.ios app wrote on standard error: iosEnded shows it when the app stops
+  function callAddress(code, given) {
+    if (ended !== null) return 0n;
+    const fn = instance.exports.__okay_table.get(Number(code));
+    const args = new Array(fn.length).fill(0n);
+    given.slice(0, args.length).forEach((x, i) => { args[i] = x; });
+    const outerSuspendable = suspendable;
+    setSuspendable(false);
+    deep++;
+    try {
+      const got = fn(...args);
+      return Array.isArray(got) ? got[0] : got;
+    } catch (err) {
+      if (!(err instanceof OkayExit) || deep > 1 || inMain) throw err;
+      ended = err.code;
+      if (typeof iosEnded === "function") iosEnded(err.code, lastWords);
+      if (options.onExit) options.onExit(err.code);
+      return 0n;
+    } finally {
+      deep--;
+      setSuspendable(outerSuspendable);
+      if (deep === 0) {
+        stdout.flush();
+        stderr.flush();
+      }
+    }
+  }
   function callHandler(code, env, ev = null) {
     if (ended !== null) return false;
     const outer = event;
@@ -1264,6 +1298,14 @@ export async function loadOkayScript(source, options = {}) {
       waiter,  // for okay_web_fetch_wait
       canFetch: () => suspendable && !net && typeof fetch === "function",
     }),
+    ...(typeof iosImports === "function" ? iosImports({  // a program of okay.ios: its page is written after this file
+      bytesAt, view, mapMemory,
+      size: () => memory.buffer.byteLength,
+      call: callAddress,
+      depth: () => (inMain ? 1 : deep),
+      running: () => new OkayRunning(),
+      info: options.info,
+    }) : {}),
   };
   // JavaScript functions the program declares with `extern "C"` (by their names); a string_view parameter comes in as
   // an address and a length (the okay.js section says which), given to the function as a JavaScript string
@@ -1463,20 +1505,24 @@ export async function loadOkayScript(source, options = {}) {
     // and the program goes on running for its handlers (options.onExit(code) is called if one of them ends it)
     // With JSPI and a program that sleeps or reads, run() gives a Promise of that and the page goes on while it waits.
     run() {
+      inMain = true;
       const ending = (err) => {
+        inMain = false;
         if (err instanceof OkayRunning) return null;
         if (err instanceof OkayExit) {
           ended = err.code;
+          if (typeof iosEnded === "function") iosEnded(err.code, lastWords);
           return err.code;
         }
         throw err;
       };
+      const over = () => { inMain = false; return 0; };
       const args = processArgs();
-      if (unwinds && waits) return inTurn(() => drive(() => instance.exports._start(...args))).then(() => 0, ending);
-      if (canSuspend && waits) return inTurn(() => WebAssembly.promising(instance.exports._start)(...args)).then(() => 0, ending);
+      if (unwinds && waits) return inTurn(() => drive(() => instance.exports._start(...args))).then(over, ending);
+      if (canSuspend && waits) return inTurn(() => WebAssembly.promising(instance.exports._start)(...args)).then(over, ending);
       try {
         guard(instance.exports._start)(...args);
-        return 0;
+        return over();
       } catch (err) {
         return ending(err);
       }

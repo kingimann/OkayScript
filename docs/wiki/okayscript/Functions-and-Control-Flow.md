@@ -1467,7 +1467,7 @@ function main() {
 ```
 
 ```text
-whentypo.okay:4:16: error OS2099: `linxu` is not a value of `os` (linux, windows or web)
+whentypo.okay:4:16: error OS2099: `linxu` is not a value of `os` (linux, windows, web or ios)
         when os == linxu {
                    ^
 ```

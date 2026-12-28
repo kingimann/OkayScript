@@ -1,0 +1,10 @@
+// OS2158: the same for a struct that holds a view
+class Keeper { public List<Held> all = List<Held>() }
+struct Held { public () => long f }
+function Keep(Keeper k, own () => long f) { k.all.Push(Held { f = f }) }
+struct Out { public string_view text }
+function Via(Keeper k, own (long) => Out f) {
+    Out o = f(1)
+    Keep(k, own () => o.text[0] as long)
+}
+print(1)

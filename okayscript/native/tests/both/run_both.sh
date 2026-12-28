@@ -59,7 +59,7 @@ for src in "$HERE"/panic/*.okay; do
   f="$(basename "$src")"; name="${f%.okay}"
   for cmd in run script; do
     run "$cmd" panic "$f"
-    grep -v '^  at ' "$W/out" > "$W/notrace"
+    grep -a -v '^  at ' "$W/out" > "$W/notrace"
     if [[ "$rc" != 70 ]] || ! cmp -s "$W/notrace" "$HERE/panic/$name.out"; then
       bad "panic/$name ($cmd): exit $rc, output:"; head -n 5 "$W/out"
     else pass=$((pass + 1)); fi

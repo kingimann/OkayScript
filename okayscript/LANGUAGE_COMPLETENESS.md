@@ -510,7 +510,7 @@ Audited 2026-12-08 on main 2877ea1ca. Real-platform evidence is CI's `okaycodege
 | P-4 | Windows stand-ins (test method) | Complete as a test tool | - | - | every run test on SI | - | - | not Windows | `kernel32_standins.okay` | - |
 | P-5 | windows-arm64 | Missing | unknown target | - | - | - | - | no ARM64 COFF/PE | `Target.hpp:19` | - |
 | P-6 | macOS (Mach-O) | Missing (parked, rule 14) | - | - | - | - | - | - | - | - |
-| P-7 | iOS | Missing | - | engine VM build only | - | - | - | - | - | P-6 |
+| P-7 | iOS | Experimental (2026-12-24): `--target ios-arm64`, okay.ios | - | `tests/ios/run_ios.sh` | - | - | - | - | - | P-6 |
 | P-8 | Android | Incomplete | ARM64 objects follow AAPCS64, avoid x18; no target | engine VM | - | - | no Android `.so` linked or run | - | - | P-2 |
 | P-9 | WebAssembly (`--target wasm32`) | Experimental (2026-12-12) | yes | - | `tests/wasm/run_wasm.sh`: 709 of 748 native test programs in headless Chromium give the native output; `tests/wasm/interop` | `bad/wasm_boundary_struct` (OS2264) | Chromium only; not Firefox, Safari or phones | files/processes/sockets, panic trace of OkayScript frames, strings across the JS boundary | `tools/okaycodegen/wasm/*`, `src/web/okay_loader.js`, `docs/design/okayscript_wasm.md` | - |
 | P-10 | VM platforms | Experimental | - | portable C++ | ctest `okayscript_next` | - | Linux CI (last green 2026-12-07); windows-tests green | Android/iOS/Web not verified | `okayscript/src/*` | - |
